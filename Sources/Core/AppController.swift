@@ -60,6 +60,7 @@ final class AppController: ObservableObject {
 
     // Callbacks wired by AppDelegate
     var onStatusChanged: (() -> Void)?
+    var onWillChangeDisplayMode: (() -> Void)?
     var onOpenStudio: (() -> Void)?
     var onToggleHUD: (() -> Void)?
     var onDismissHUD: (() -> Void)?
@@ -121,6 +122,10 @@ final class AppController: ObservableObject {
         self.updater = UpdateEngine()
 
         self.isBootstrapping = false
+
+        self.session.onWillChangeDisplayMode = { [weak self] in
+            self?.onWillChangeDisplayMode?()
+        }
 
         self.focus.report = { [weak self] msg in
             Task { @MainActor in

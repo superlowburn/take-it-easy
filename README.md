@@ -4,7 +4,7 @@
 
 A native macOS menu bar app and Environment Studio built with SwiftUI, macOS Liquid Glass, 256-entry hardware RGB color-grading LUTs, Frosted Bokeh Window Spotlight, and real native desktop wallpapers.
 
-**[Download v3.3 for Apple Silicon Mac](https://github.com/superlowburn/take-it-easy/releases/latest)** · **macOS 15+ (Apple Silicon)** · **MIT License**
+**[Download v3.3.1 for Apple Silicon Mac](https://github.com/superlowburn/take-it-easy/releases/latest)** · **macOS 15+ (Apple Silicon)** · **MIT License**
 
 ![Menu Bar Control Center](assets/screenshots/menubar-control-center.png)
 

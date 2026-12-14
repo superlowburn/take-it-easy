@@ -9,17 +9,12 @@ final class TakeItEasyDelegate: NSObject, NSApplicationDelegate, NSWindowDelegat
     private var hudController: QuickSwitcherPanelController!
 
     private let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
-    private let popover = NSPopover()
-    private let fallbackButtonPanel = NSPanel(
-        contentRect: NSRect(x: 0, y: 0, width: 34, height: 30),
-        styleMask: [.borderless, .nonactivatingPanel],
-        backing: .buffered,
-        defer: false
-    )
-
+    private var popover = NSPopover()
+    private var popoverHostingController: NSHostingController<MenuBarControlCenterView>?
     private var studioWindow: NSWindow?
     private var popoverEventMonitor: Any?
-    private var openedFromFallback = false
+    private var reopenPopoverAfterScreenChange = false
+    private var popoverReopenWorkItem: DispatchWorkItem?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         let controller = AppController()
@@ -27,6 +22,7 @@ final class TakeItEasyDelegate: NSObject, NSApplicationDelegate, NSWindowDelegat
         self.hudController = QuickSwitcherPanelController(app: controller)
 
         controller.onStatusChanged = { [weak self] in self?.updateStatusItem() }
+        controller.onWillChangeDisplayMode = { [weak self] in self?.handleWillChangeDisplayMode() }
         controller.onOpenStudio = { [weak self] in self?.openStudio() }
         controller.onToggleHUD = { [weak self] in self?.toggleHUD() }
         controller.onDismissHUD = { [weak self] in self?.hudController.dismiss() }
@@ -35,7 +31,6 @@ final class TakeItEasyDelegate: NSObject, NSApplicationDelegate, NSWindowDelegat
         setupMainMenu()
         setupStatusItem()
         setupPopover()
-        setupFallbackTrigger()
         updateStatusItem()
 
         if !UserDefaults.standard.bool(forKey: "openedStudio_v3") {
@@ -55,29 +50,82 @@ final class TakeItEasyDelegate: NSObject, NSApplicationDelegate, NSWindowDelegat
 
     func applicationDidChangeScreenParameters(_ notification: Notification) {
         app.handleScreenParametersChanged()
-        updateFallbackTrigger()
         if hudController.isVisible {
             hudController.reposition()
         }
+        if popover.isShown {
+            reopenPopoverAfterScreenChange = true
+            closePopoverImmediatelyForReanchor()
+        }
+        if reopenPopoverAfterScreenChange {
+            schedulePopoverReopen(delay: 0.22)
+        }
+    }
+
+    private func handleWillChangeDisplayMode() {
         guard popover.isShown else { return }
-        // AppKit leaves an already-shown NSPopover stranded at stale coordinates when display scaling changes.
-        // Close immediately without animation, then re-open anchored cleanly to the updated status bar button.
+        // Close synchronously BEFORE CGConfigureDisplayWithDisplayMode runs so the popover never flickers
+        // or gets stranded at the pre-scale coordinates, then re-open anchored cleanly to the moved status icon.
+        reopenPopoverAfterScreenChange = true
+        closePopoverImmediatelyForReanchor()
+        schedulePopoverReopen(delay: 0.42)
+    }
+
+    private func schedulePopoverReopen(delay: TimeInterval) {
+        popoverReopenWorkItem?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            Task { @MainActor in
+                self?.reopenPopoverAnchoredToStatusItem()
+            }
+        }
+        popoverReopenWorkItem = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
+    }
+
+    private func closePopoverImmediatelyForReanchor() {
         let wasAnimated = popover.animates
         popover.animates = false
-        closePopover()
+        popover.close()
         popover.animates = wasAnimated
+        removePopoverClickMonitor()
+    }
 
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.16) { [weak self] in
-            guard let self else { return }
-            self.updateFallbackTrigger()
-            let wasAnim = self.popover.animates
-            self.popover.animates = false
-            self.positionPopover()
-            self.popover.animates = wasAnim
-            guard self.popover.isShown else { return }
-            self.popover.contentViewController?.view.window?.makeKey()
-            self.installPopoverClickMonitor()
+    private func reopenPopoverAnchoredToStatusItem() {
+        popoverReopenWorkItem = nil
+        guard reopenPopoverAfterScreenChange else { return }
+        reopenPopoverAfterScreenChange = false
+
+        guard let button = statusItem.button,
+              let buttonWindow = button.window,
+              buttonWindow.isVisible,
+              let screen = buttonWindow.screen,
+              buttonWindow.frame.width > 0,
+              buttonWindow.frame.height > 0,
+              screen.frame.intersects(buttonWindow.frame) else {
+            return
         }
+
+        // Rebuild NSPopover with the existing hosting controller so AppKit computes fresh window geometry
+        // for the new display scale instead of reusing stale cached popover frame coordinates.
+        let hosting = popoverHostingController ?? NSHostingController(
+            rootView: MenuBarControlCenterView(app: app) { [weak self] in
+                self?.closePopover()
+            }
+        )
+        popoverHostingController = hosting
+        popover.contentViewController = nil
+        let freshPopover = NSPopover()
+        freshPopover.behavior = .transient
+        freshPopover.animates = false
+        freshPopover.delegate = self
+        freshPopover.contentViewController = hosting
+        popover = freshPopover
+
+        popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
+        popover.animates = true
+        guard popover.isShown else { return }
+        popover.contentViewController?.view.window?.makeKey()
+        installPopoverClickMonitor()
     }
 
     // MARK: - Menu Bar & Popover Setup
@@ -99,12 +147,6 @@ final class TakeItEasyDelegate: NSObject, NSApplicationDelegate, NSWindowDelegat
         button.target = self
         button.action = #selector(statusItemClicked(_:))
         button.sendAction(on: [.leftMouseUp, .rightMouseUp])
-        NotificationCenter.default.addObserver(
-            self,
-            selector: #selector(updateFallbackTrigger),
-            name: NSWindow.didChangeOcclusionStateNotification,
-            object: button.window
-        )
     }
 
     private func setupPopover() {
@@ -115,21 +157,8 @@ final class TakeItEasyDelegate: NSObject, NSApplicationDelegate, NSWindowDelegat
             self?.closePopover()
         }
         let hosting = NSHostingController(rootView: content)
+        popoverHostingController = hosting
         popover.contentViewController = hosting
-    }
-
-    private func setupFallbackTrigger() {
-        let button = NSButton(frame: fallbackButtonPanel.contentRect(forFrameRect: fallbackButtonPanel.frame))
-        button.title = ""
-        button.bezelStyle = .accessoryBarAction
-        button.target = self
-        button.action = #selector(togglePopoverFromFallback)
-        fallbackButtonPanel.contentView = button
-        fallbackButtonPanel.isOpaque = false
-        fallbackButtonPanel.backgroundColor = .clear
-        fallbackButtonPanel.hidesOnDeactivate = false
-        fallbackButtonPanel.level = .statusBar
-        fallbackButtonPanel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle, .stationary]
     }
 
     @objc private func statusItemClicked(_ sender: AnyObject?) {
@@ -184,20 +213,15 @@ final class TakeItEasyDelegate: NSObject, NSApplicationDelegate, NSWindowDelegat
         }
     }
 
-    private func positionPopover() {
-        let fallback = (openedFromFallback || NSApp.accessibilityExtrasMenuBar() == nil) && fallbackButtonPanel.isVisible
-        guard let anchor = fallback ? fallbackButtonPanel.contentView : statusItem.button,
-              let window = anchor.window, window.isVisible else {
-            closePopover()
-            return
+    private func removePopoverClickMonitor() {
+        if let monitor = popoverEventMonitor {
+            NSEvent.removeMonitor(monitor)
+            popoverEventMonitor = nil
         }
-        popover.show(relativeTo: anchor.bounds, of: anchor, preferredEdge: fallback ? .maxY : .minY)
     }
 
     private func installPopoverClickMonitor() {
-        if let monitor = popoverEventMonitor {
-            NSEvent.removeMonitor(monitor)
-        }
+        removePopoverClickMonitor()
         popoverEventMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
             Task { @MainActor in self?.closePopover() }
         }
@@ -206,40 +230,27 @@ final class TakeItEasyDelegate: NSObject, NSApplicationDelegate, NSWindowDelegat
     private func togglePopover() {
         if popover.isShown {
             closePopover()
-        } else {
+        } else if let button = statusItem.button {
+            reopenPopoverAfterScreenChange = false
+            popoverReopenWorkItem?.cancel()
+            popoverReopenWorkItem = nil
             app.refreshCapabilities()
-            openedFromFallback = false
-            positionPopover()
-            guard popover.isShown else { return }
+            popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
             popover.contentViewController?.view.window?.makeKey()
             installPopoverClickMonitor()
         }
     }
 
-    @objc private func togglePopoverFromFallback() {
-        if popover.isShown {
-            closePopover()
-        } else {
-            app.refreshCapabilities()
-            openedFromFallback = true
-            positionPopover()
-            if popover.isShown { installPopoverClickMonitor() }
-        }
-    }
-
     private func closePopover() {
+        reopenPopoverAfterScreenChange = false
+        popoverReopenWorkItem?.cancel()
+        popoverReopenWorkItem = nil
         popover.performClose(nil)
-        if let monitor = popoverEventMonitor {
-            NSEvent.removeMonitor(monitor)
-            popoverEventMonitor = nil
-        }
+        removePopoverClickMonitor()
     }
 
     func popoverDidClose(_ notification: Notification) {
-        if let monitor = popoverEventMonitor {
-            NSEvent.removeMonitor(monitor)
-            popoverEventMonitor = nil
-        }
+        removePopoverClickMonitor()
     }
 
     // MARK: - Window Management
@@ -276,7 +287,7 @@ final class TakeItEasyDelegate: NSObject, NSApplicationDelegate, NSWindowDelegat
         }
     }
 
-    // MARK: - Status Icon & Occlusion Fallback
+    // MARK: - Status Icon
 
     private func updateStatusItem() {
         let isActive = app.active != nil || app.previewing
@@ -286,21 +297,6 @@ final class TakeItEasyDelegate: NSObject, NSApplicationDelegate, NSWindowDelegat
         img?.isTemplate = true
         statusItem.button?.image = img
         statusItem.button?.toolTip = tooltip
-        (fallbackButtonPanel.contentView as? NSButton)?.image = img
-        fallbackButtonPanel.contentView?.toolTip = tooltip
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self] in
-            self?.updateFallbackTrigger()
-        }
-    }
-
-    @objc private func updateFallbackTrigger() {
-        guard NSApp.accessibilityExtrasMenuBar() == nil,
-              let screen = NSScreen.screens.first(where: \.isBuiltInDisplay) else {
-            fallbackButtonPanel.orderOut(nil)
-            return
-        }
-        fallbackButtonPanel.setFrameOrigin(NSPoint(x: screen.frame.maxX - 42, y: screen.frame.minY + 6))
-        fallbackButtonPanel.orderFrontRegardless()
     }
 }
 

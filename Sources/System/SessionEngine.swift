@@ -158,6 +158,7 @@ final class SessionEngine {
     private let allowDisplayModeSwitch: Bool
 
     private(set) var notes: [String] = []
+    var onWillChangeDisplayMode: (() -> Void)?
     var usualSizeLabel: String? { scale?.usual.sizeLabel }
     var hasChanges: Bool { !pending.isEmpty || scale != nil }
 
@@ -372,6 +373,7 @@ final class SessionEngine {
             return
         }
         guard !builtIn.current.matches(mode) else { return }
+        onWillChangeDisplayMode?()
         if builtIn.apply(mode) {
             scale = mode.matches(original) ? nil : (original, mode)
         } else {
