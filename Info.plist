@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleIdentifier</key>
+    <string>local.steve.TakeItEasy</string>
+    <key>CFBundleExecutable</key>
+    <string>Easy</string>
+    <key>CFBundleName</key>
+    <string>Take It Easy</string>
+    <key>CFBundleDisplayName</key>
+    <string>Take It Easy</string>
+    <key>CFBundleIconFile</key>
+    <string>AppIcon</string>
+    <key>CFBundleShortVersionString</key>
+    <string>3.2</string>
+    <key>CFBundleVersion</key>
+    <string>5</string>
+    <key>CFBundlePackageType</key>
+    <string>APPL</string>
+    <key>LSMinimumSystemVersion</key>
+    <string>15.0</string>
+    <key>LSUIElement</key>
+    <true/>
+    <key>NSAppleEventsUsageDescription</key>
+    <string>Take It Easy optionally applies comfortable zoom to active Chrome, Safari, or Arc tabs when Browser Zoom is enabled.</string>
+</dict>
+</plist>
