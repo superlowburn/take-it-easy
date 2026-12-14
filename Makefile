@@ -21,6 +21,8 @@ CORE_SOURCES = \
 
 APP_SOURCES = $(CORE_SOURCES) Sources/App/TakeItEasyApp.swift
 
+TARGET = arm64-apple-macosx15.0
+
 $(ICON): Scripts/generate_icon.swift
 	mkdir -p assets .build
 	swift Scripts/generate_icon.swift .build/AppIcon.iconset
@@ -32,7 +34,7 @@ $(BIN): $(APP_SOURCES) $(ICON) Info.plist Makefile
 	/usr/libexec/PlistBuddy -c "Add :EasySourceDirectory string $(CURDIR)" $(APP)/Contents/Info.plist 2>/dev/null || /usr/libexec/PlistBuddy -c "Set :EasySourceDirectory $(CURDIR)" $(APP)/Contents/Info.plist
 	cp $(ICON) $(RES)/AppIcon.icns
 	cp assets/Wallpapers/*.jpg $(RES)/Wallpapers/
-	xcrun swiftc -parse-as-library -O $(APP_SOURCES) -o $@
+	xcrun swiftc -target $(TARGET) -parse-as-library -O $(APP_SOURCES) -o $@
 	codesign --force --sign - $(APP)
 
 .PHONY: build install test clean run
@@ -45,7 +47,7 @@ install: $(BIN)
 
 test: $(CORE_SOURCES) Tests/HeadlessSuite.swift
 	mkdir -p .build
-	xcrun swiftc -parse-as-library -warnings-as-errors $(CORE_SOURCES) Tests/HeadlessSuite.swift -o .build/HeadlessSuite
+	xcrun swiftc -target $(TARGET) -parse-as-library -warnings-as-errors $(CORE_SOURCES) Tests/HeadlessSuite.swift -o .build/HeadlessSuite
 	.build/HeadlessSuite
 
 clean:

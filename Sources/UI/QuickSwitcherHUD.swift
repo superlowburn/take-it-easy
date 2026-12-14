@@ -107,33 +107,7 @@ struct QuickSwitcherHUDView: View {
         .padding(18)
         .frame(width: 740)
         .background {
-            ZStack {
-                RoundedRectangle(cornerRadius: 24, style: .continuous)
-                    .fill(.ultraThinMaterial)
-                RoundedRectangle(cornerRadius: 24, style: .continuous)
-                    .fill(Color(hex: 0x0D0F18, opacity: 0.80))
-                RoundedRectangle(cornerRadius: 24, style: .continuous)
-                    .fill(
-                        RadialGradient(
-                            colors: [focusedPalette.accent.opacity(0.24), .clear],
-                            center: .top,
-                            startRadius: 10,
-                            endRadius: 360
-                        )
-                    )
-            }
-            .glassEffect(.regular.tint(focusedPalette.accent.opacity(0.10)), in: .rect(cornerRadius: 24))
-            .overlay(
-                RoundedRectangle(cornerRadius: 24, style: .continuous)
-                    .strokeBorder(
-                        LinearGradient(
-                            colors: [.white.opacity(0.26), .white.opacity(0.07), .clear],
-                            startPoint: .topLeading,
-                            endPoint: .bottomTrailing
-                        ),
-                        lineWidth: 0.9
-                    )
-            )
+            hudBackdrop
         }
         .shadow(color: .black.opacity(0.55), radius: 34, y: 16)
         .environment(\.colorScheme, .dark)
@@ -143,6 +117,42 @@ struct QuickSwitcherHUDView: View {
         }
         .onDisappear {
             removeKeyboardMonitor()
+        }
+    }
+
+    @ViewBuilder
+    private var hudBackdrop: some View {
+        let base = ZStack {
+            RoundedRectangle(cornerRadius: 24, style: .continuous)
+                .fill(.ultraThinMaterial)
+            RoundedRectangle(cornerRadius: 24, style: .continuous)
+                .fill(Color(hex: 0x0D0F18, opacity: 0.80))
+            RoundedRectangle(cornerRadius: 24, style: .continuous)
+                .fill(
+                    RadialGradient(
+                        colors: [focusedPalette.accent.opacity(0.24), .clear],
+                        center: .top,
+                        startRadius: 10,
+                        endRadius: 360
+                    )
+                )
+        }
+        let border = RoundedRectangle(cornerRadius: 24, style: .continuous)
+            .strokeBorder(
+                LinearGradient(
+                    colors: [.white.opacity(0.26), .white.opacity(0.07), .clear],
+                    startPoint: .topLeading,
+                    endPoint: .bottomTrailing
+                ),
+                lineWidth: 0.9
+            )
+
+        if #available(macOS 26.0, *) {
+            base
+                .glassEffect(.regular.tint(focusedPalette.accent.opacity(0.10)), in: .rect(cornerRadius: 24))
+                .overlay(border)
+        } else {
+            base.overlay(border)
         }
     }
 
@@ -343,14 +353,7 @@ final class QuickSwitcherPanelController {
         let fitting = hosting.fittingSize
         panel.setContentSize(NSSize(width: max(740, fitting.width), height: max(224, fitting.height)))
 
-        let mouseLoc = NSEvent.mouseLocation
-        let screen = NSScreen.screens.first { $0.frame.contains(mouseLoc) } ?? NSScreen.main ?? NSScreen.screens.first
-        if let screen {
-            let frame = screen.visibleFrame
-            let x = frame.midX - panel.frame.width / 2
-            let y = frame.midY - panel.frame.height / 2 + frame.height * 0.08
-            panel.setFrameOrigin(NSPoint(x: x, y: y))
-        }
+        reposition()
 
         panel.alphaValue = 0
         panel.makeKeyAndOrderFront(nil)
@@ -364,6 +367,19 @@ final class QuickSwitcherPanelController {
 
         globalClickMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
             Task { @MainActor in self?.dismiss() }
+        }
+    }
+
+    @MainActor
+    func reposition() {
+        guard let panel else { return }
+        let mouseLoc = NSEvent.mouseLocation
+        let screen = NSScreen.screens.first { $0.frame.contains(mouseLoc) } ?? NSScreen.main ?? NSScreen.screens.first
+        if let screen {
+            let frame = screen.visibleFrame
+            let x = frame.midX - panel.frame.width / 2
+            let y = frame.midY - panel.frame.height / 2 + frame.height * 0.08
+            panel.setFrameOrigin(NSPoint(x: x, y: y))
         }
     }
 

@@ -15,32 +15,43 @@ enum EasyTokens {
 // MARK: - macOS 27 Liquid Glass Surface Helpers
 
 extension View {
-    /// Applies true macOS 27 Liquid Glass with refined specular framing.
+    /// Applies true macOS 26+ Liquid Glass when available, gracefully falling back to ultraThinMaterial on macOS 15 Sequoia.
+    @ViewBuilder
     func liquidGlassSurface(
         cornerRadius: CGFloat = EasyTokens.cardRadius,
         tint: Color? = nil,
         interactive: Bool = false
     ) -> some View {
-        let baseGlass: Glass = {
-            var g = Glass.regular
-            if let tint { g = g.tint(tint) }
-            if interactive { g = g.interactive() }
-            return g
-        }()
-        return self
-            .glassEffect(baseGlass, in: .rect(cornerRadius: cornerRadius))
-            .overlay(
-                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                    .strokeBorder(
-                        LinearGradient(
-                            colors: [.white.opacity(0.24), .white.opacity(0.05), .clear],
-                            startPoint: .topLeading,
-                            endPoint: .bottomTrailing
-                        ),
-                        lineWidth: 0.75
-                    )
-                    .allowsHitTesting(false)
-            )
+        if #available(macOS 26.0, *) {
+            let baseGlass: Glass = {
+                var g = Glass.regular
+                if let tint { g = g.tint(tint) }
+                if interactive { g = g.interactive() }
+                return g
+            }()
+            self
+                .glassEffect(baseGlass, in: .rect(cornerRadius: cornerRadius))
+                .overlay(
+                    RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                        .strokeBorder(
+                            LinearGradient(
+                                colors: [.white.opacity(0.24), .white.opacity(0.05), .clear],
+                                startPoint: .topLeading,
+                                endPoint: .bottomTrailing
+                            ),
+                            lineWidth: 0.75
+                        )
+                        .allowsHitTesting(false)
+                )
+        } else {
+            self
+                .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                        .strokeBorder(.white.opacity(0.18), lineWidth: 0.75)
+                        .allowsHitTesting(false)
+                )
+        }
     }
 
     func glassPanelCard(cornerRadius: CGFloat = 15) -> some View {

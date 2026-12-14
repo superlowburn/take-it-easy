@@ -818,7 +818,7 @@ struct EnvironmentScene: Codable, Identifiable, Equatable {
         // 2. Deep Work — Surgical clarity, zero peripheral distractions
         let deepWork = EnvironmentScene(
             name: "Deep Work",
-            subtitle: "Crisp Nordic clarity, strong bokeh spotlight, hidden Dock & icons",
+            subtitle: "Crisp Nordic clarity, strong bokeh spotlight, hidden Dock",
             palette: .glacier,
             iconOverride: "bolt.circle.fill",
             display: DisplayProfile(
@@ -844,7 +844,7 @@ struct EnvironmentScene: Codable, Identifiable, Equatable {
                 studioWallpaper: .glacierMonolith
             ),
             comfort: ComfortProfile(appearanceEnabled: false, darkMode: false, systemAccent: .blue, reduceTransparency: false),
-            focus: FocusProfile(spotlightEnabled: true, spotlightOpacity: 0.48, spotlightBlur: true, spotlightWarmTone: false, autoHideDock: true, dockSizeEnabled: true, dockTileSize: 0.22, hideDesktopIcons: true)
+            focus: FocusProfile(spotlightEnabled: true, spotlightOpacity: 0.48, spotlightBlur: true, spotlightWarmTone: false, autoHideDock: true, dockSizeEnabled: true, dockTileSize: 0.22, hideDesktopIcons: false)
         )
 
         // 3. Reading — Warm printed-book comfort & browser zoom
@@ -876,14 +876,14 @@ struct EnvironmentScene: Codable, Identifiable, Equatable {
                 studioWallpaper: .linenSun
             ),
             comfort: ComfortProfile(systemAccent: .yellow, reduceMotion: true),
-            focus: FocusProfile(spotlightEnabled: true, spotlightOpacity: 0.38, spotlightBlur: true, spotlightWarmTone: true, autoHideDock: true, hideDesktopIcons: true),
+            focus: FocusProfile(spotlightEnabled: true, spotlightOpacity: 0.38, spotlightBlur: true, spotlightWarmTone: true, autoHideDock: true, hideDesktopIcons: false),
             appComfort: AppComfortProfile(applyToBrowsers: true, browserZoomPercent: 120)
         )
 
         // 4. Evening — Dark velvet twilight sanctuary
         let evening = EnvironmentScene(
             name: "Evening",
-            subtitle: "Velvet dusk blacks, warm amber highlights, hidden Dock & menu bar",
+            subtitle: "Velvet dusk blacks, warm amber highlights, and hidden Dock",
             palette: .obsidian,
             iconOverride: "moon.stars.fill",
             display: DisplayProfile(
@@ -891,7 +891,7 @@ struct EnvironmentScene: Codable, Identifiable, Equatable {
                 resolution: "",
                 includeExternalDisplays: true,
                 brightnessEnabled: true,
-                brightness: 0.35,
+                brightness: 0.36,
                 colorGrade: .velvetDusk,
                 kelvinEnabled: true,
                 kelvin: 2650,
@@ -909,7 +909,7 @@ struct EnvironmentScene: Codable, Identifiable, Equatable {
                 studioWallpaper: .velvetHorizon
             ),
             comfort: ComfortProfile(appearanceEnabled: true, darkMode: true, systemAccent: .purple, reduceMotion: true),
-            focus: FocusProfile(spotlightEnabled: true, spotlightOpacity: 0.42, spotlightBlur: true, spotlightWarmTone: true, autoHideDock: true, autoHideMenuBar: true)
+            focus: FocusProfile(spotlightEnabled: true, spotlightOpacity: 0.42, spotlightBlur: true, spotlightWarmTone: true, autoHideDock: true)
         )
 
         // 5. Paper & Ink — Radical Light-mode monochrome e-reader calm
@@ -941,13 +941,13 @@ struct EnvironmentScene: Codable, Identifiable, Equatable {
                 studioWallpaper: .architecturalStone
             ),
             comfort: ComfortProfile(appearanceEnabled: true, darkMode: false, systemAccent: .graphite, pointerEnabled: true, pointerScale: 1.5, reduceMotion: true, increaseContrast: true),
-            focus: FocusProfile(spotlightEnabled: true, spotlightOpacity: 0.36, spotlightBlur: true, spotlightWarmTone: false, autoHideDock: true, hideDesktopIcons: true)
+            focus: FocusProfile(spotlightEnabled: true, spotlightOpacity: 0.36, spotlightBlur: true, spotlightWarmTone: false, autoHideDock: true, hideDesktopIcons: false)
         )
 
         // 6. Darkroom — True zero-blue midnight bunker for late sessions
         let darkroom = EnvironmentScene(
             name: "Darkroom",
-            subtitle: "Zero-blue night-vision red shift, ultra-dim screen & keys, obsidian bunker",
+            subtitle: "Zero-blue night-vision red shift, low glare, and dim keys",
             palette: .solstice,
             iconOverride: "moon.haze.fill",
             display: DisplayProfile(
@@ -955,25 +955,25 @@ struct EnvironmentScene: Codable, Identifiable, Equatable {
                 resolution: "",
                 includeExternalDisplays: true,
                 brightnessEnabled: true,
-                brightness: 0.22,
+                brightness: 0.30,
                 colorGrade: .darkroomRed,
                 kelvinEnabled: true,
                 kelvin: 2200,
                 contrast: 1.02,
                 whiteSoftness: 0.15,
                 extraDimEnabled: true,
-                extraDim: 0.22,
+                extraDim: 0.16,
                 vignetteEnabled: true,
-                vignetteIntensity: 0.38,
+                vignetteIntensity: 0.34,
                 eInkMode: false,
                 trueTone: false,
                 keyboardBacklightEnabled: true,
-                keyboardBacklight: 0.08,
+                keyboardBacklight: 0.10,
                 wallpaperEnabled: true,
                 studioWallpaper: .emberVoid
             ),
             comfort: ComfortProfile(appearanceEnabled: true, darkMode: true, systemAccent: .red, reduceMotion: true),
-            focus: FocusProfile(spotlightEnabled: true, spotlightOpacity: 0.52, spotlightBlur: true, spotlightWarmTone: true, autoHideDock: true, autoHideMenuBar: true, hideDesktopIcons: true),
+            focus: FocusProfile(spotlightEnabled: true, spotlightOpacity: 0.46, spotlightBlur: true, spotlightWarmTone: true, autoHideDock: true, hideDesktopIcons: false),
             appComfort: AppComfortProfile(applyToBrowsers: false, applyToEditors: true, editorFontDelta: 2)
         )
 
@@ -1073,7 +1073,7 @@ struct ScheduleRule: Codable, Identifiable, Equatable {
 // MARK: - Environment Library & v2 Migration
 
 struct EnvironmentLibrary: Codable, Equatable {
-    static let storageKey = "studio_v5"
+    static let storageKey = "studio_v6"
     static let previousV3StorageKey = "studio_v3"
     static let legacyStorageKey = "studio"
 

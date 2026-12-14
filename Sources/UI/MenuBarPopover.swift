@@ -5,7 +5,14 @@ import SwiftUI
 
 struct MenuBarControlCenterView: View {
     @ObservedObject var app: AppController
+    @ObservedObject var updater: UpdateEngine
     var onClosePopover: () -> Void = {}
+
+    init(app: AppController, onClosePopover: @escaping () -> Void = {}) {
+        self.app = app
+        self.updater = app.updater
+        self.onClosePopover = onClosePopover
+    }
 
     var body: some View {
         VStack(spacing: 14) {
@@ -71,7 +78,7 @@ struct MenuBarControlCenterView: View {
 
             Divider().opacity(0.4)
 
-            // Single Quiet Footer Link + Version & Update
+            // Single Quiet Footer Link + Version & Live Update Control
             HStack(spacing: 8) {
                 Button {
                     onClosePopover()
@@ -84,23 +91,65 @@ struct MenuBarControlCenterView: View {
 
                 Spacer()
 
-                Text("v\(UpdateEngine.shortVersion)")
+                Text(popoverVersionLabel)
                     .font(.system(size: 11, design: .rounded))
                     .foregroundStyle(.tertiary)
                     .monospacedDigit()
+                    .lineLimit(1)
 
-                Button("Update") {
-                    app.updater.installUpdate { app.handleTermination() }
-                }
-                .buttonStyle(.bordered)
-                .controlSize(.mini)
-                .help("Rebuild & update /Applications/Take It Easy.app")
+                popoverUpdateButton
             }
             .padding(.horizontal, 2)
         }
         .padding(16)
         .frame(width: 348)
         .background(.regularMaterial)
+    }
+
+    private var popoverVersionLabel: String {
+        switch updater.state {
+        case .checking: return "Checking…"
+        case .updating(let stage): return stage
+        case .upToDate: return "v\(UpdateEngine.shortVersion) · Latest"
+        case .failed(let msg): return msg
+        default: return "v\(UpdateEngine.shortVersion)"
+        }
+    }
+
+    @ViewBuilder
+    private var popoverUpdateButton: some View {
+        switch updater.state {
+        case .checking, .updating:
+            ProgressView().controlSize(.mini)
+        case .localUpdateAvailable(_, let available, _):
+            Button("Install \(available)") {
+                updater.performUpdate { app.handleTermination() }
+            }
+            .buttonStyle(.borderedProminent)
+            .controlSize(.mini)
+        case .remoteUpdateAvailable(_, let available, let url):
+            Button("Get \(available)") {
+                onClosePopover()
+                updater.openReleasePage(url)
+            }
+            .buttonStyle(.borderedProminent)
+            .controlSize(.mini)
+        case .upToDate:
+            if UpdateEngine.hasLocalSourceRepo {
+                Button("Reinstall") {
+                    updater.performUpdate { app.handleTermination() }
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.mini)
+            }
+        case .idle, .failed:
+            Button("Update") {
+                updater.checkForUpdates()
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.mini)
+            .help("Check for updates")
+        }
     }
 }
 

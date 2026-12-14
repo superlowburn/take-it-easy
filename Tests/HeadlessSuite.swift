@@ -302,6 +302,10 @@ struct HeadlessSuite {
         print("   Detected apps -> \(apps.map(\.name).joined(separator: ", "))")
         assert(caps.eInkGrayscale, "CoreGraphics grayscale control should be present on macOS")
         assert(caps.dockAutoHide, "CoreDock auto-hide control should be present on macOS")
+        assert(UpdateEngine.isVersion("3.4", newerThan: "3.3"), "Semver 3.4 > 3.3")
+        assert(UpdateEngine.isVersion("3.3.1", newerThan: "3.3"), "Semver 3.3.1 > 3.3")
+        assert(!UpdateEngine.isVersion("3.3", newerThan: "3.3"), "Semver 3.3 == 3.3")
+        assert(!UpdateEngine.isVersion("3.2.9", newerThan: "3.3"), "Semver 3.2.9 < 3.3")
     }
 
     // MARK: 9. Offscreen Visual QA Screenshots (Zero Windows, Zero Focus Steal!)

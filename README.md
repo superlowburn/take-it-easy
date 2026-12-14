@@ -4,7 +4,7 @@
 
 A native macOS menu bar app and Environment Studio built with SwiftUI, macOS Liquid Glass, 256-entry hardware RGB color-grading LUTs, Frosted Bokeh Window Spotlight, and real native desktop wallpapers.
 
-**[Download v3.2 for Apple Silicon Mac](https://github.com/superlowburn/take-it-easy/releases/latest)** · **macOS 15+ (Apple Silicon)** · **MIT License**
+**[Download v3.3 for Apple Silicon Mac](https://github.com/superlowburn/take-it-easy/releases/latest)** · **macOS 15+ (Apple Silicon)** · **MIT License**
 
 ![Menu Bar Control Center](assets/screenshots/menubar-control-center.png)
 
@@ -74,12 +74,20 @@ Every system mutation is recorded transactionally before being applied. Manual c
 
 ## Build, Install & Test
 
-Requires macOS on Apple Silicon with Xcode Command Line Tools.
+Requires macOS 15+ on Apple Silicon.
 
+### From Release Zip
+1. Download `Take-It-Easy-v3.3-macOS-arm64.zip` from [Releases](https://github.com/superlowburn/take-it-easy/releases/latest), unzip, and drag **Take It Easy.app** into `/Applications`.
+2. Because this free open-source build is ad-hoc signed, macOS 15+ Gatekeeper will block the first launch — either open **System Settings → Privacy & Security → Open Anyway**, or run:
+   ```bash
+   xattr -cr "/Applications/Take It Easy.app"
+   ```
+
+### From Source (Xcode Command Line Tools)
 ```bash
-make install   # Builds, signs, and installs to /Applications/Take It Easy.app
+make install   # Builds (macOS 15+ target), signs, and installs to /Applications/Take It Easy.app
 make run       # Installs and launches /Applications/Take It Easy.app
 make test      # Runs the headless verification suite (zero focus steal)
 ```
 
-Once installed in `/Applications/Take It Easy.app`, click **Update** in the Menu Bar popover or Studio sidebar anytime to rebuild and reinstall directly from this workspace.
+Click **Update** in the Menu Bar popover or Studio sidebar anytime to check GitHub Releases (or rebuild from your local clone).

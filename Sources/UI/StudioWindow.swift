@@ -177,32 +177,43 @@ struct CreativeStudioView: View {
     @ViewBuilder
     private var updateButton: some View {
         switch updater.state {
-        case .checking:
+        case .checking, .updating:
             ProgressView()
                 .controlSize(.mini)
-        case .updating:
-            ProgressView()
-                .controlSize(.mini)
-        case .updateAvailable(_, let available, _):
+        case .localUpdateAvailable(_, let available, _):
             Button("Install \(available)") {
-                updater.installUpdate { app.handleTermination() }
+                updater.performUpdate { app.handleTermination() }
+            }
+            .buttonStyle(.borderedProminent)
+            .controlSize(.mini)
+        case .remoteUpdateAvailable(_, let available, let url):
+            Button("Get \(available)") {
+                updater.openReleasePage(url)
             }
             .buttonStyle(.borderedProminent)
             .controlSize(.mini)
         case .upToDate:
-            Button("Reinstall") {
-                updater.installUpdate { app.handleTermination() }
+            if UpdateEngine.hasLocalSourceRepo {
+                Button("Reinstall") {
+                    updater.performUpdate { app.handleTermination() }
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.mini)
+                .help("Rebuild from workspace and reinstall to /Applications")
+            } else {
+                Button("Check") {
+                    updater.checkForUpdates()
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.mini)
             }
-            .buttonStyle(.bordered)
-            .controlSize(.mini)
-            .help("Rebuild from workspace and reinstall to /Applications")
         case .idle, .failed:
             Button("Update") {
                 updater.checkForUpdates()
             }
             .buttonStyle(.bordered)
             .controlSize(.mini)
-            .help("Check for updates and rebuild /Applications/Take It Easy.app")
+            .help("Check for updates")
         }
     }
 
@@ -211,7 +222,8 @@ struct CreativeStudioView: View {
         case .idle: return nil
         case .checking: return "Checking for updates…"
         case .upToDate: return "Up to date"
-        case .updateAvailable(_, _, let reason): return reason
+        case .localUpdateAvailable(_, _, let reason): return reason
+        case .remoteUpdateAvailable(_, let available, _): return "\(available) on GitHub"
         case .updating(let stage): return stage
         case .failed(let message): return message
         }
@@ -650,7 +662,7 @@ struct CreativeStudioView: View {
                 triStatePicker($app.selectedScene.focus.autoHideMenuBar)
             }
 
-            higRow("Hide Desktop Icons") {
+            higRow("Hide Desktop Icons", subtitle: "Restarts Finder when toggled") {
                 Toggle("", isOn: $app.selectedScene.focus.hideDesktopIcons).labelsHidden().toggleStyle(.switch)
             }
 
@@ -688,6 +700,17 @@ struct CreativeStudioView: View {
                     }
                     Toggle("", isOn: $app.selectedScene.appComfort.applyToEditors).labelsHidden().toggleStyle(.switch)
                 }
+            }
+
+            Divider()
+
+            higRow("Launch at Login") {
+                Toggle("", isOn: Binding(
+                    get: { updater.launchAtLogin },
+                    set: { updater.setLaunchAtLogin($0) }
+                ))
+                .labelsHidden()
+                .toggleStyle(.switch)
             }
 
             Divider()

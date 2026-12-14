@@ -19,6 +19,7 @@ final class TakeItEasyDelegate: NSObject, NSApplicationDelegate, NSWindowDelegat
 
     private var studioWindow: NSWindow?
     private var popoverEventMonitor: Any?
+    private var openedFromFallback = false
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         let controller = AppController()
@@ -55,6 +56,28 @@ final class TakeItEasyDelegate: NSObject, NSApplicationDelegate, NSWindowDelegat
     func applicationDidChangeScreenParameters(_ notification: Notification) {
         app.handleScreenParametersChanged()
         updateFallbackTrigger()
+        if hudController.isVisible {
+            hudController.reposition()
+        }
+        guard popover.isShown else { return }
+        // AppKit leaves an already-shown NSPopover stranded at stale coordinates when display scaling changes.
+        // Close immediately without animation, then re-open anchored cleanly to the updated status bar button.
+        let wasAnimated = popover.animates
+        popover.animates = false
+        closePopover()
+        popover.animates = wasAnimated
+
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.16) { [weak self] in
+            guard let self else { return }
+            self.updateFallbackTrigger()
+            let wasAnim = self.popover.animates
+            self.popover.animates = false
+            self.positionPopover()
+            self.popover.animates = wasAnim
+            guard self.popover.isShown else { return }
+            self.popover.contentViewController?.view.window?.makeKey()
+            self.installPopoverClickMonitor()
+        }
     }
 
     // MARK: - Menu Bar & Popover Setup
@@ -130,7 +153,10 @@ final class TakeItEasyDelegate: NSObject, NSApplicationDelegate, NSWindowDelegat
         studioItem.target = self
         let hudItem = menu.addItem(withTitle: "Quick Switcher HUD", action: #selector(toggleHUD), keyEquivalent: "")
         hudItem.target = self
-        let updateItem = menu.addItem(withTitle: "Update Take It Easy (\(UpdateEngine.displayVersion))…", action: #selector(triggerUpdate), keyEquivalent: "")
+        let loginItem = menu.addItem(withTitle: "Launch at Login", action: #selector(toggleLaunchAtLogin), keyEquivalent: "")
+        loginItem.target = self
+        loginItem.state = app.updater.launchAtLogin ? .on : .off
+        let updateItem = menu.addItem(withTitle: "Check for Updates (\(UpdateEngine.displayVersion))…", action: #selector(triggerUpdate), keyEquivalent: "")
         updateItem.target = self
         menu.addItem(.separator())
         menu.addItem(withTitle: "Quit Take It Easy", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
@@ -143,31 +169,61 @@ final class TakeItEasyDelegate: NSObject, NSApplicationDelegate, NSWindowDelegat
         app.restoreUsual()
     }
 
+    @objc private func toggleLaunchAtLogin() {
+        app.updater.setLaunchAtLogin(!app.updater.launchAtLogin)
+    }
+
     @objc private func triggerUpdate() {
-        app.updater.installUpdate { [weak self] in
-            self?.app.handleTermination()
+        if UpdateEngine.hasLocalSourceRepo {
+            app.updater.performUpdate { [weak self] in
+                self?.app.handleTermination()
+            }
+        } else {
+            openStudio()
+            app.updater.checkForUpdates()
+        }
+    }
+
+    private func positionPopover() {
+        let fallback = (openedFromFallback || NSApp.accessibilityExtrasMenuBar() == nil) && fallbackButtonPanel.isVisible
+        guard let anchor = fallback ? fallbackButtonPanel.contentView : statusItem.button,
+              let window = anchor.window, window.isVisible else {
+            closePopover()
+            return
+        }
+        popover.show(relativeTo: anchor.bounds, of: anchor, preferredEdge: fallback ? .maxY : .minY)
+    }
+
+    private func installPopoverClickMonitor() {
+        if let monitor = popoverEventMonitor {
+            NSEvent.removeMonitor(monitor)
+        }
+        popoverEventMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
+            Task { @MainActor in self?.closePopover() }
         }
     }
 
     private func togglePopover() {
         if popover.isShown {
             closePopover()
-        } else if let button = statusItem.button {
+        } else {
             app.refreshCapabilities()
-            popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
+            openedFromFallback = false
+            positionPopover()
+            guard popover.isShown else { return }
             popover.contentViewController?.view.window?.makeKey()
-            popoverEventMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
-                Task { @MainActor in self?.closePopover() }
-            }
+            installPopoverClickMonitor()
         }
     }
 
     @objc private func togglePopoverFromFallback() {
         if popover.isShown {
             closePopover()
-        } else if let view = fallbackButtonPanel.contentView {
+        } else {
             app.refreshCapabilities()
-            popover.show(relativeTo: view.bounds, of: view, preferredEdge: .maxY)
+            openedFromFallback = true
+            positionPopover()
+            if popover.isShown { installPopoverClickMonitor() }
         }
     }
 
