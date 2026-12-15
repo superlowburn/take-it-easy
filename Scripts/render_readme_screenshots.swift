@@ -15,7 +15,7 @@ struct ReadmeScreenshotter {
         let outDir = URL(fileURLWithPath: CommandLine.arguments[1])
         try? FileManager.default.createDirectory(at: outDir, withIntermediateDirectories: true)
 
-        let suiteName = "local.steve.TakeItEasy.ReadmeShot.\(UUID().uuidString)"
+        let suiteName = "dev.superlowburn.TakeItEasy.ReadmeShot.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suiteName)!
         defer { defaults.removePersistentDomain(forName: suiteName) }
 

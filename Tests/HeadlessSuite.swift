@@ -110,7 +110,7 @@ struct HeadlessSuite {
     // MARK: 3. v2 Migration & Persistence
 
     static func testV2MigrationAndPersistence() {
-        let suiteName = "local.steve.TakeItEasy.HeadlessTest.\(UUID().uuidString)"
+        let suiteName = "dev.superlowburn.TakeItEasy.HeadlessTest.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suiteName)!
         defer { defaults.removePersistentDomain(forName: suiteName) }
 
@@ -277,7 +277,7 @@ struct HeadlessSuite {
     // MARK: 6. SessionEngine Transaction Safety, Manual Override Preservation & Crash Recovery
 
     static func testSessionSafetyAndCrashRecovery() {
-        let suiteName = "local.steve.TakeItEasy.SessionTest.\(UUID().uuidString)"
+        let suiteName = "dev.superlowburn.TakeItEasy.SessionTest.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suiteName)!
         defer { defaults.removePersistentDomain(forName: suiteName) }
 
@@ -475,7 +475,7 @@ struct HeadlessSuite {
 
     static func renderOffscreenPreviews(to directory: URL) {
         try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        let suiteName = "local.steve.TakeItEasy.VisualQA.\(UUID().uuidString)"
+        let suiteName = "dev.superlowburn.TakeItEasy.VisualQA.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suiteName)!
         defer { defaults.removePersistentDomain(forName: suiteName) }
 

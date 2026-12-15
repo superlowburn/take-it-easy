@@ -2,7 +2,7 @@ import Foundation
 
 func install(source: URL, destination: URL) throws {
     let files = FileManager.default
-    let identifier = "local.steve.TakeItEasy"
+    let identifier = "dev.superlowburn.TakeItEasy"
     let directory = destination.deletingLastPathComponent().appendingPathComponent(".easy-\(UUID())")
     try files.createDirectory(at: directory, withIntermediateDirectories: false)
     defer { try? files.removeItem(at: directory) }
