@@ -25,11 +25,13 @@ struct HeadlessSuite {
         let app = NSApplication.shared
         app.setActivationPolicy(.prohibited)
 
-        print("─── Take It Easy 3.0 Headless Verification Suite ───")
+        print("─── Take It Easy \(UpdateEngine.displayVersion) Headless Verification Suite ───")
         testKelvinScience()
         testColorGradeLUTs()
         testHotkeys()
         testV2MigrationAndPersistence()
+        testStudioUpgradesAndSwitching()
+        testEditorRecovery()
         testBlendInterpolation()
         testSolarScheduleAndCatchUp()
         testSessionSafetyAndCrashRecovery()
@@ -163,6 +165,73 @@ struct HeadlessSuite {
         assert(reloaded == migrated, "v3 library round-trip must be exact")
     }
 
+    static func testStudioUpgradesAndSwitching() {
+        let suiteName = "TakeItEasy.Upgrade.\(UUID())"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        var library = EnvironmentLibrary.defaultLibrary()
+        library.scenes.append(EnvironmentScene(name: "My couch", hotkey: .numbered(7)))
+        library.scenes[1].subtitle = "My workspace"
+        library.scenes[1].focus.autoHideMenuBar = false
+        library.scenes[1].focus.hideDesktopIcons = true
+        library.favoriteID = library.scenes.last!.id
+        library.rules[0].target = library.favoriteID
+        for key in ["studio_v3", "studio_v4", "studio_v5"] {
+            defaults.removeObject(forKey: EnvironmentLibrary.storageKey)
+            library.scenes[6].subtitle = key
+            defaults.set(try! JSONEncoder().encode(library), forKey: key)
+            assert(EnvironmentLibrary.load(from: defaults) == library, "\(key) preserves custom scenes, shortcuts, favorites and schedules")
+        }
+        let controller = AppController(defaults: defaults, headless: true)
+        let menu = NSHostingView(rootView: MenuBarControlCenterView(app: controller))
+        let menuSize = menu.fittingSize
+        for _ in 0..<10 { _ = controller.addNewEnvironment() }
+        let expandedSize = menu.fittingSize
+        assert(menuSize.width == 348 && menuSize.height > 200 && expandedSize.height == menuSize.height, "The menu stays bounded as more vibes are added")
+        controller.selectScene(controller.library.favoriteID)
+        controller.setPreview(true)
+        controller.applyBlendLive()
+        assert(!controller.previewing && controller.isBlendingSelection, "A menu blend ends Studio preview and selects Blend")
+        controller.library.productiveID = controller.library.scenes[2].id
+        assert(controller.active == controller.blendedScene(), "Changing a live blend endpoint updates the active blend")
+        controller.activate(controller.library.scenes[1])
+        let captured = controller.captureCurrentSetup()
+        assert(captured.display.colorGrade == controller.active?.display.colorGrade && captured.display.contrast == controller.active?.display.contrast, "Capture keeps the active color grade and contrast")
+        assert(captured.focus.spotlightWarmTone == controller.active?.focus.spotlightWarmTone, "Capture keeps the active spotlight style")
+        assert(!EnvironmentScene.starterLibrary().contains(where: { $0.appComfort.applyToEditors }), "Built-in vibes do not edit settings files without opt-in")
+    }
+
+    static func testEditorRecovery() {
+        let suiteName = "TakeItEasy.Editor.\(UUID())"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(suiteName)
+        let file = root.appendingPathComponent("Library/Application Support/Code/User/settings.json")
+        defer {
+            defaults.removePersistentDomain(forName: suiteName)
+            try? FileManager.default.removeItem(at: root)
+        }
+        func settings() -> [String: Int]? {
+            guard let data = try? Data(contentsOf: file) else { return nil }
+            return (try? JSONSerialization.jsonObject(with: data)) as? [String: Int]
+        }
+        try! FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try! Data(#"{"editor.fontSize":14}"#.utf8).write(to: file)
+        let editor = TypographyEngine(defaults: defaults, editorRoot: root)
+        let boost = AppComfortProfile(applyToEditors: true, editorFontDelta: 2)
+        editor.apply(profile: boost)
+        assert(settings()?["editor.fontSize"] == 16, "Opt-in editor font boost applies")
+        try! Data(#"{"editor.fontSize":18,"other":1}"#.utf8).write(to: file)
+        editor.restoreAllSync()
+        assert(settings() == ["editor.fontSize": 18, "other": 1], "Restore preserves a manual editor change")
+        try! Data(#"{"other":2}"#.utf8).write(to: file)
+        editor.apply(profile: boost)
+        assert(settings()?["editor.fontSize"] != nil, "An unset font size can be boosted")
+        let relaunched = TypographyEngine(defaults: defaults, editorRoot: root)
+        relaunched.restoreAllSync()
+        assert(settings() == ["other": 2], "Relaunch restores an unset font size without replacing other editor settings")
+    }
+
     // MARK: 4. Productive ↔ Relaxed Blend Interpolation
 
     static func testBlendInterpolation() {
@@ -246,7 +315,7 @@ struct HeadlessSuite {
             dockTileSize: { HardwareControl(read: { dockSize }, write: { dockSize = $0 }) },
             menuBarAutoHide: { HardwareControl(read: { menuHide }, write: { menuHide = $0 }) },
             hideDesktopIcons: { HardwareControl(read: { desktopHide }, write: { desktopHide = $0 }) },
-            desktopWallpaper: { _ in HardwareControl(read: { wallpaperPath }, write: { wallpaperPath = $0 }) }
+            desktopWallpapers: { [HardwareControls.builtInWallpaperKey: HardwareControl(read: { wallpaperPath }, write: { wallpaperPath = $0 })] }
         )
 
         let session = SessionEngine(defaults: defaults, storageKey: "restore_test", backend: mockBackend, allowDisplayModeSwitch: false)
@@ -285,12 +354,106 @@ struct HeadlessSuite {
         assert(!dark && !motion && !transparency && !contrast && !grayscale && trueTone && !dockHide && !menuHide && !desktopHide, "All boolean controls restored after crash")
         assert(!recovered.hasChanges, "Recovered session should be clean")
 
+        var restricted = mockBackend
+        restricted.canChangeAccessibility = { false }
+        let restrictedSession = SessionEngine(defaults: defaults, storageKey: "restricted", backend: restricted, allowDisplayModeSwitch: false)
+        let preferences = ComfortProfile(pointerEnabled: true, pointerScale: 1.5, reduceMotion: true, reduceTransparency: true, increaseContrast: true)
+        restrictedSession.apply(display: .usual, comfort: preferences, focus: .usual, animated: false)
+        assert(!motion && !transparency && !contrast && pointer == 1.5, "Blocked accessibility writes must not affect other controls")
+        assert(restrictedSession.notes.contains { $0.contains("Accessibility") }, "Explain blocked accessibility settings")
+        restrictedSession.restoreUsual()
+        assert(pointer == 1 && !restrictedSession.hasChanges && defaults.data(forKey: "restricted") == nil, "No phantom accessibility changes after restore")
+
+        var authorized = true
+        restricted.canChangeAccessibility = { authorized }
+        let revoked = SessionEngine(defaults: defaults, storageKey: "revoked", backend: restricted, allowDisplayModeSwitch: false)
+        revoked.apply(display: .usual, comfort: ComfortProfile(reduceMotion: true), focus: .usual, animated: false)
+        authorized = false
+        revoked.restoreUsual()
+        assert(motion && revoked.hasChanges && !revoked.notes.isEmpty, "Revoked access must keep the original setting for retry")
+        authorized = true
+        revoked.restoreUsual()
+        assert(!motion && !revoked.hasChanges, "Retry restores the original setting when access returns")
+
         // Verify Auto Appearance is NEVER touched
         autoAppearance = true
         dark = false
         recovered.apply(display: .usual, comfort: ComfortProfile(appearanceEnabled: true, darkMode: true), focus: .usual, animated: false)
         assert(!dark, "Auto appearance must never be overridden")
         assert(recovered.notes.contains(where: { $0.contains("Auto appearance") }), "Should surface note when Auto appearance is preserved")
+
+        let dim = DisplayProfile(brightnessEnabled: true, brightness: 0.25)
+        recovered.apply(display: dim, comfort: .usual, focus: .usual, animated: false)
+        brightness = 0.62
+        for _ in 0..<2 {
+            recovered.apply(display: dim, comfort: .usual, focus: .usual, animated: false)
+        }
+        assert(brightness == 0.62, "Repeated preview renders preserve a manual brightness change")
+        recovered.restoreUsual()
+        assert(!recovered.hasChanges && brightness == 0.62, "Ending the preview releases the manual override")
+
+        var delayed = mockBackend
+        let animator = SmoothFloatAnimator()
+        delayed.finishBrightnessAnimation = animator.finish
+        delayed.displayBrightness = { _, animated in
+            HardwareControl(read: { brightness }, write: { target in
+                if animated {
+                    animator.animate(from: brightness, to: target, duration: 0.3, onStep: { brightness = $0 })
+                } else {
+                    animator.cancel()
+                    brightness = target
+                }
+            })
+        }
+        let fading = SessionEngine(defaults: defaults, storageKey: "fade", backend: delayed, allowDisplayModeSwitch: false)
+        fading.apply(display: dim, comfort: .usual, focus: .usual, animated: true)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.12))
+        fading.restoreUsual()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.35))
+        assert(brightness == 0.62 && !fading.hasChanges, "Back to Usual mid-fade stops the animation and restores the baseline")
+        fading.apply(display: dim, comfort: .usual, focus: .usual, animated: false)
+        fading.restoreUsual()
+        assert(brightness == 0.62, "An immediate quit after restore cannot leave an unfinished brightness fade")
+        animator.cancel()
+
+        let missing = DisplayProfile(wallpaperEnabled: true, customWallpaperPath: "/nonexistent/\(UUID()).jpg")
+        recovered.apply(display: missing, comfort: .usual, focus: .usual, animated: false)
+        assert(wallpaperPath == "/System/Library/Solar Gradients.heic" && !recovered.notes.isEmpty, "A missing custom image must not silently apply a bundled wallpaper")
+        recovered.restoreUsual()
+        var blocked = mockBackend
+        var allowRestore = false
+        blocked.desktopWallpapers = { [HardwareControls.builtInWallpaperKey: HardwareControl(read: { wallpaperPath }, write: { path in
+            if allowRestore || path.hasSuffix(".jpg") { wallpaperPath = path }
+        })] }
+        let wallpaper = SessionEngine(defaults: defaults, storageKey: "wallpaper", backend: blocked, allowDisplayModeSwitch: false)
+        wallpaper.apply(display: DisplayProfile(wallpaperEnabled: true), comfort: .usual, focus: .usual, animated: false)
+        wallpaper.restoreUsual()
+        assert(wallpaper.hasChanges && !wallpaper.notes.isEmpty, "A failed wallpaper restore remains retryable and visible")
+        allowRestore = true
+        wallpaper.restoreUsual()
+        assert(!wallpaper.hasChanges && wallpaperPath == "/System/Library/Solar Gradients.heic", "A wallpaper restore retry recovers the original image")
+
+        var external = "/Pictures/external.jpg"
+        var connected = true
+        var multiple = mockBackend
+        multiple.desktopWallpapers = {
+            var controls = mockBackend.desktopWallpapers()
+            if connected { controls["external"] = HardwareControl(read: { external }, write: { external = $0 }) }
+            return controls
+        }
+        let screens = SessionEngine(defaults: defaults, storageKey: "screens", backend: multiple, allowDisplayModeSwitch: false)
+        var background = DisplayProfile(includeExternalDisplays: false, wallpaperEnabled: true)
+        screens.apply(display: background, comfort: .usual, focus: .usual, animated: false)
+        assert(external == "/Pictures/external.jpg" && wallpaperPath.hasSuffix("solstice_silk.jpg"), "Built-in only leaves the external wallpaper alone")
+        background.includeExternalDisplays = true
+        screens.apply(display: background, comfort: .usual, focus: .usual, animated: false)
+        assert(external == wallpaperPath, "An opted-in display receives the wallpaper")
+        connected = false
+        screens.restoreUsual()
+        assert(screens.hasChanges && wallpaperPath == "/System/Library/Solar Gradients.heic", "Unplugging a display keeps its pending wallpaper separate")
+        connected = true
+        let reconnected = SessionEngine(defaults: defaults, storageKey: "screens", backend: multiple, allowDisplayModeSwitch: false)
+        assert(!reconnected.hasChanges && external == "/Pictures/external.jpg", "Relaunch restores each screen’s own image")
     }
 
     // MARK: 8. Read-Only Live Hardware Probe

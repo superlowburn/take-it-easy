@@ -17,6 +17,7 @@ struct CreativeStudioView: View {
 
     @State private var isEditingName = false
     @State private var showDeleteConfirm = false
+    @State private var showResetConfirm = false
     @State private var showFineTune = false
     @State private var showAppleFocus = false
     @State private var appleShortcuts: [String]? = nil
@@ -65,6 +66,12 @@ struct CreativeStudioView: View {
         } message: {
             Text("Its schedules will also be removed. Your usual Mac settings stay safe.")
         }
+        .alert("Replace all environments?", isPresented: $showResetConfirm) {
+            Button("Cancel", role: .cancel) {}
+            Button("Replace All", role: .destructive) { app.resetToCuratedVibes() }
+        } message: {
+            Text("This replaces your custom environments, their shortcuts, favorite, blend and schedules with the six curated vibes and default schedules. This can’t be undone.")
+        }
     }
 
     // MARK: - Native macOS Sidebar
@@ -105,9 +112,9 @@ struct CreativeStudioView: View {
                     }
                     Divider()
                     Button {
-                        app.resetToCuratedVibes()
+                        showResetConfirm = true
                     } label: {
-                        Label("Load Curated Vibes", systemImage: "sparkles")
+                        Label("Reset to Curated Vibes…", systemImage: "sparkles")
                     }
                 } label: {
                     Image(systemName: "plus")
@@ -182,7 +189,7 @@ struct CreativeStudioView: View {
                 .controlSize(.mini)
         case .localUpdateAvailable(_, let available, _):
             Button("Install \(available)") {
-                updater.performUpdate { app.handleTermination() }
+                updater.performUpdate()
             }
             .buttonStyle(.borderedProminent)
             .controlSize(.mini)
@@ -195,7 +202,7 @@ struct CreativeStudioView: View {
         case .upToDate:
             if UpdateEngine.hasLocalSourceRepo {
                 Button("Reinstall") {
-                    updater.performUpdate { app.handleTermination() }
+                    updater.performUpdate()
                 }
                 .buttonStyle(.bordered)
                 .controlSize(.mini)
@@ -410,17 +417,23 @@ struct CreativeStudioView: View {
 
                         Divider()
 
-                        higRow("Desktop Image", subtitle: "Restores your usual wallpaper automatically") {
+                        higRow("Desktop Image") {
                             HStack(spacing: 8) {
-                                Picker("Wallpaper", selection: Binding(
-                                    get: { scene.display.studioWallpaper },
-                                    set: {
-                                        app.selectedScene.display.studioWallpaper = $0
-                                        app.selectedScene.display.customWallpaperPath = nil
+                                Picker("Wallpaper", selection: Binding<StudioWallpaper?>(
+                                    get: { scene.display.customWallpaperPath == nil ? scene.display.studioWallpaper : nil },
+                                    set: { wallpaper in
+                                        guard let wallpaper else { return }
+                                        var display = scene.display
+                                        display.studioWallpaper = wallpaper
+                                        display.customWallpaperPath = nil
+                                        app.selectedScene.display = display
                                     }
                                 )) {
+                                    if let path = scene.display.customWallpaperPath {
+                                        Text(URL(fileURLWithPath: path).lastPathComponent).tag(StudioWallpaper?.none)
+                                    }
                                     ForEach(StudioWallpaper.allCases) { wp in
-                                        Text(wp.displayName).tag(wp)
+                                        Text(wp.displayName).tag(Optional(wp))
                                     }
                                 }
                                 .labelsHidden()
@@ -450,16 +463,21 @@ struct CreativeStudioView: View {
                 // 3. Comfort & Focus (Just 4 Simple Native Controls)
                 higSection("Comfort & Focus") {
                     higGroup {
-                        higRow("Text Size") {
-                            Picker("Text Size", selection: textSizeBinding) {
-                                Text("Usual").tag(0)
-                                Text("Larger").tag(1)
-                                Text("Largest").tag(2)
+                        higRow("Built-in Display Scale") {
+                            let sizes = BuiltInDisplay()?.compatible.map(\.sizeLabel) ?? []
+                            Picker("Display Scale", selection: displayScaleBinding) {
+                                Text("Usual").tag(String?.none)
+                                Text("One step larger").tag(Optional(""))
+                                Divider()
+                                if scene.display.scaleEnabled && !scene.display.resolution.isEmpty && !sizes.contains(scene.display.resolution) {
+                                    Text("\(scene.display.resolution) (unavailable)").tag(Optional(scene.display.resolution))
+                                }
+                                ForEach(sizes, id: \.self) { size in
+                                    Text(size).tag(Optional(size))
+                                }
                             }
                             .labelsHidden()
-                            .pickerStyle(.segmented)
                             .frame(width: 210)
-                            .disabled(BuiltInDisplay() == nil)
                         }
 
                         Divider()
@@ -643,7 +661,7 @@ struct CreativeStudioView: View {
                 triStatePicker($app.selectedScene.display.trueTone).disabled(!app.capabilities.trueTone)
             }
 
-            higRow("External Displays") {
+            higRow("External Displays", subtitle: "Include in color, overlays and wallpaper") {
                 Toggle("", isOn: $app.selectedScene.display.includeExternalDisplays).labelsHidden().toggleStyle(.switch)
             }
 
@@ -676,13 +694,21 @@ struct CreativeStudioView: View {
                 }
             }
 
+            if !app.capabilities.reduceMotion || !app.capabilities.reduceTransparency || !app.capabilities.increaseContrast {
+                Text("Unavailable settings are skipped. Check System Settings → Privacy & Security → Accessibility.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
             higRow("Reduce Motion") { triStatePicker($app.selectedScene.comfort.reduceMotion) }
+                .disabled(!app.capabilities.reduceMotion)
             higRow("Reduce Transparency") { triStatePicker($app.selectedScene.comfort.reduceTransparency) }
+                .disabled(!app.capabilities.reduceTransparency)
             higRow("Increase Contrast") { triStatePicker($app.selectedScene.comfort.increaseContrast) }
+                .disabled(!app.capabilities.increaseContrast)
 
             Divider()
 
-            higRow("Browser Zoom (Chrome / Safari)") {
+            higRow("Browser Zoom (Chrome / Safari / Arc)", subtitle: "Requires browser automation and JavaScript access") {
                 HStack(spacing: 8) {
                     if scene.appComfort.applyToBrowsers {
                         Stepper("\(Int(scene.appComfort.browserZoomPercent))%", value: $app.selectedScene.appComfort.browserZoomPercent, in: 100...160, step: 5)
@@ -692,7 +718,7 @@ struct CreativeStudioView: View {
                 }
             }
 
-            higRow("Editor Font Boost (VS Code / Cursor)") {
+            higRow("Editor Font Boost (VS Code / Cursor)", subtitle: "Edits each editor’s settings.json file") {
                 HStack(spacing: 8) {
                     if scene.appComfort.applyToEditors {
                         Stepper("+\(scene.appComfort.editorFontDelta) pt", value: $app.selectedScene.appComfort.editorFontDelta, in: 1...6)
@@ -956,10 +982,15 @@ struct CreativeStudioView: View {
                     Circle()
                         .fill(app.previewing ? Color.orange : (app.active != nil ? Color.green : Color.secondary.opacity(0.4)))
                         .frame(width: 7, height: 7)
-                    Text(app.previewing
-                         ? "Previewing \(scene.title)"
-                         : (app.active != nil ? app.activeSceneTitle : "Usual"))
+                    Text(app.activeSceneTitle)
                         .font(.system(size: 12.5, weight: .medium))
+                        .lineLimit(1)
+                    if !app.notes.isEmpty {
+                        Image(systemName: "exclamationmark.triangle")
+                            .foregroundStyle(.orange)
+                            .help(app.notes.joined(separator: "\n"))
+                            .accessibilityLabel(app.notes.joined(separator: ", "))
+                    }
                 }
 
                 Spacer()
@@ -1034,32 +1065,14 @@ struct CreativeStudioView: View {
         }
     }
 
-    private var textSizeBinding: Binding<Int> {
+    private var displayScaleBinding: Binding<String?> {
         Binding(
-            get: {
-                guard scene.display.scaleEnabled else { return 0 }
-                if scene.display.resolution.isEmpty { return 1 }
-                if let builtIn = BuiltInDisplay(), let smallest = builtIn.compatible.last, scene.display.resolution == smallest.sizeLabel {
-                    return 2
-                }
-                return 1
-            },
-            set: { choice in
-                switch choice {
-                case 0:
-                    app.selectedScene.display.scaleEnabled = false
-                    app.selectedScene.display.resolution = ""
-                case 1:
-                    app.selectedScene.display.scaleEnabled = true
-                    app.selectedScene.display.resolution = ""
-                default:
-                    app.selectedScene.display.scaleEnabled = true
-                    if let builtIn = BuiltInDisplay() {
-                        // Pick two steps larger (comfortable Largest preset) if available
-                        let larger = builtIn.compatible.filter { $0.width < builtIn.current.width }
-                        app.selectedScene.display.resolution = (larger.dropFirst().first ?? larger.first)?.sizeLabel ?? ""
-                    }
-                }
+            get: { scene.display.scaleEnabled ? scene.display.resolution : nil },
+            set: { resolution in
+                var display = scene.display
+                display.scaleEnabled = resolution != nil
+                display.resolution = resolution ?? ""
+                app.selectedScene.display = display
             }
         )
     }

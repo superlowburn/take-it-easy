@@ -12,8 +12,31 @@ final class TypographyEngine {
     }
 
     private let queue = DispatchQueue(label: "TakeItEasy.AppComfort", qos: .userInitiated)
+    private let defaults: UserDefaults
+    private let editorRoot: URL
     private var browserApplied = false
-    private var editorBackups: [String: (path: URL, originalFontSize: Double?)] = [:]
+    private struct FontChange: Codable {
+        let original: Double?
+        let applied: Double
+    }
+    private var editorBackups: [String: FontChange] = [:] {
+        didSet {
+            defaults.set(editorBackups.isEmpty ? nil : try? JSONEncoder().encode(editorBackups), forKey: "editorRestore")
+        }
+    }
+
+    var hasPendingFonts: Bool { !editorBackups.isEmpty }
+    private(set) var editorNotes: [String] = []
+
+    init(defaults: UserDefaults = .standard, editorRoot: URL = FileManager.default.homeDirectoryForCurrentUser) {
+        self.defaults = defaults
+        self.editorRoot = editorRoot
+        if let data = defaults.data(forKey: "editorRestore"),
+           let saved = try? JSONDecoder().decode([String: FontChange].self, from: data) {
+            editorBackups = saved
+            updateEditors(delta: 0)
+        }
+    }
 
     static func detectInstalledApps() -> [DetectedApp] {
         var found: [DetectedApp] = []
@@ -44,11 +67,7 @@ final class TypographyEngine {
             browserApplied = false
         }
 
-        if wantEditors, let profile {
-            applyToEditors(delta: profile.editorFontDelta)
-        } else if !editorBackups.isEmpty {
-            restoreEditors()
-        }
+        updateEditors(delta: wantEditors ? profile?.editorFontDelta ?? 0 : 0)
     }
 
     func restoreAllSync() {
@@ -56,9 +75,8 @@ final class TypographyEngine {
             clearBrowserZoom(sync: true)
             browserApplied = false
         }
-        if !editorBackups.isEmpty {
-            restoreEditors()
-        }
+        queue.sync {}
+        updateEditors(delta: 0)
     }
 
     private func applyBrowserZoom(percent: Double) {
@@ -68,7 +86,10 @@ final class TypographyEngine {
         (function(){
           var id='__take_it_easy_style__';
           var el=document.getElementById(id);
-          if(!el){el=document.createElement('style');el.id=id;document.head.appendChild(el);}
+          if(!el){
+            el=document.createElement('style');el.id=id;document.head.appendChild(el);
+            document.addEventListener('visibilitychange',function(){if(document.hidden)el.remove();},{once:true});
+          }
           el.textContent="\(css)";
         })();
         """
@@ -120,7 +141,7 @@ final class TypographyEngine {
             }
         }
 
-        if sync { work() } else { queue.async(execute: work) }
+        if sync { queue.sync(execute: work) } else { queue.async(execute: work) }
     }
 
     @discardableResult
@@ -140,46 +161,42 @@ final class TypographyEngine {
         }
     }
 
-    private func applyToEditors(delta: Int) {
-        guard delta != 0 else { restoreEditors(); return }
-        let fm = FileManager.default
-        let home = fm.homeDirectoryForCurrentUser
-        let editorPaths: [(key: String, url: URL)] = [
-            ("vscode", home.appendingPathComponent("Library/Application Support/Code/User/settings.json")),
-            ("cursor", home.appendingPathComponent("Library/Application Support/Cursor/User/settings.json")),
-        ]
-
-        for entry in editorPaths where fm.fileExists(atPath: entry.url.path) {
-            guard let data = try? Data(contentsOf: entry.url),
-                  var dict = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { continue }
-            let original: Double
-            if let saved = editorBackups[entry.key] {
-                original = saved.originalFontSize ?? 13.0
-            } else {
-                let existing = (dict["editor.fontSize"] as? NSNumber)?.doubleValue
-                editorBackups[entry.key] = (entry.url, existing)
-                original = existing ?? 13.0
+    private func updateEditors(delta: Int) {
+        editorNotes = []
+        for editor in ["Code", "Cursor"] {
+            let prior = editorBackups[editor]
+            guard delta != 0 || prior != nil else { continue }
+            let file = editorRoot.appendingPathComponent("Library/Application Support/\(editor)/User/settings.json")
+            if prior == nil && !FileManager.default.fileExists(atPath: file.path) { continue }
+            guard (try? file.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink) == false,
+                  let data = try? Data(contentsOf: file),
+                  var settings = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else {
+                editorNotes.append("Couldn’t read \(editor) settings. Check permissions and JSON format.")
+                continue
             }
-            dict["editor.fontSize"] = max(10, min(32, original + Double(delta)))
-            if let out = try? JSONSerialization.data(withJSONObject: dict, options: [.prettyPrinted, .sortedKeys]) {
-                try? out.write(to: entry.url, options: .atomic)
+            let current = settings["editor.fontSize"] as? Double
+            if let prior, current != prior.applied {
+                if delta == 0 { editorBackups[editor] = nil }
+                editorNotes.append("Kept your manual \(editor) font size.")
+                continue
             }
-        }
-    }
-
-    private func restoreEditors() {
-        for (_, backup) in editorBackups {
-            guard let data = try? Data(contentsOf: backup.path),
-                  var dict = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { continue }
-            if let original = backup.originalFontSize {
-                dict["editor.fontSize"] = original
-            } else {
-                dict.removeValue(forKey: "editor.fontSize")
+            guard settings["editor.fontSize"] == nil || current != nil else { continue }
+            let original = prior == nil ? current : prior?.original
+            let target = delta == 0 ? original : max(10, min(32, (original ?? 13) + Double(delta)))
+            guard target != current else { continue }
+            settings["editor.fontSize"] = target
+            if let target, delta != 0 {
+                editorBackups[editor] = FontChange(original: original, applied: target)
             }
-            if let out = try? JSONSerialization.data(withJSONObject: dict, options: [.prettyPrinted, .sortedKeys]) {
-                try? out.write(to: backup.path, options: .atomic)
+            do {
+                let updated = try JSONSerialization.data(withJSONObject: settings, options: [.prettyPrinted, .sortedKeys])
+                guard try Data(contentsOf: file) == data else { throw CocoaError(.fileWriteFileExists) }
+                try updated.write(to: file, options: .atomic)
+                if delta == 0 { editorBackups[editor] = nil }
+            } catch {
+                editorBackups[editor] = prior
+                editorNotes.append("Couldn’t write \(editor) font size. Check settings and try again.")
             }
         }
-        editorBackups.removeAll()
     }
 }

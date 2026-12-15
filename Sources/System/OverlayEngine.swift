@@ -119,9 +119,9 @@ final class AtmosphereOverlayEngine {
         let vignette = scene.display.effectiveVignette
         let needsVignette = vignette > 0.005
 
-        if needsVignette && targetScreens.isEmpty {
-            hideVignette(animated: animated)
-            return "Display vignette needs an active unmirrored display."
+        if targetScreens.isEmpty {
+            hideAll(animated: false)
+            return needsVignette || scene.focus.spotlightEnabled ? "Display effects need an active unmirrored display." : nil
         }
 
         let activeIDs = Set(targetScreens.map(\.displayID))

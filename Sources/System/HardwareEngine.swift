@@ -68,7 +68,7 @@ struct BuiltInDisplay {
     static func targetScreens(includeExternal: Bool) -> [NSScreen] {
         NSScreen.screens.filter { screen in
             let id = screen.displayID
-            guard CGDisplayIsActive(id) != 0 else { return false }
+            guard CGDisplayIsActive(id) != 0, CGDisplayIsInMirrorSet(id) == 0 else { return false }
             if includeExternal {
                 return true
             }
@@ -122,6 +122,7 @@ struct SystemCapabilities {
 
     static func probe() -> SystemCapabilities {
         let builtIn = BuiltInDisplay()
+        let accessibility = HardwareControls.canChangeAccessibility
         let externalCount = NSScreen.screens.filter { !$0.isBuiltInDisplay }.count
         return SystemCapabilities(
             displayScale: builtIn != nil,
@@ -134,9 +135,9 @@ struct SystemCapabilities {
             appearance: HardwareControls.darkMode?.read() != nil || HardwareControls.isAutoAppearance,
             autoAppearanceActive: HardwareControls.isAutoAppearance,
             pointerScale: HardwareControls.pointerScale?.read() != nil,
-            reduceMotion: HardwareControls.reduceMotion != nil,
-            reduceTransparency: HardwareControls.reduceTransparency != nil,
-            increaseContrast: HardwareControls.increaseContrast != nil,
+            reduceMotion: accessibility && HardwareControls.reduceMotion != nil,
+            reduceTransparency: accessibility && HardwareControls.reduceTransparency != nil,
+            increaseContrast: accessibility && HardwareControls.increaseContrast != nil,
             dockAutoHide: HardwareControls.dockAutoHide != nil,
             dockTileSize: HardwareControls.dockTileSize != nil,
             externalDisplayCount: externalCount
@@ -184,6 +185,14 @@ final class SmoothFloatAnimator {
         onFinish = nil
     }
 
+    func finish() {
+        let step = onStep
+        let completion = onFinish
+        cancel()
+        step?(endValue)
+        completion?()
+    }
+
     private func tick() {
         let elapsed = CACurrentMediaTime() - startTime
         let progress = min(max(elapsed / duration, 0), 1)
@@ -226,6 +235,8 @@ enum HardwareControls {
 
     // MARK: Accessibility (Motion, Transparency, Contrast)
 
+    static var canChangeAccessibility: Bool { AXIsProcessTrusted() }
+
     private static func accessibilityControl(_ feature: String) -> HardwareControl<Bool>? {
         guard let get = symbol(hiServices, "_AXInterfaceGet\(feature)Enabled", as: ReadBool.self),
               let set = symbol(hiServices, "_AXInterfaceSet\(feature)Enabled", as: WriteBool.self) else { return nil }
@@ -264,8 +275,8 @@ enum HardwareControls {
         )
     }
 
-    static func cancelBrightnessAnimation() {
-        brightnessAnimator.cancel()
+    static func finishBrightnessAnimation() {
+        brightnessAnimator.finish()
     }
 
     // MARK: Pointer Scale
@@ -327,12 +338,13 @@ enum HardwareControls {
                 return s
             },
             write: { size in
-                set(min(max(size, 0.08), 1.0))
+                guard (0...1.5).contains(size) else { return }
+                set(size)
             }
         )
     }()
 
-    // MARK: macOS System Accent Color (AppleAccentColor + AppleHighlightColor)
+    // MARK: macOS System Accent Color
 
     /// Encodes macOS Accent Color: nil represents Multicolor (unset preference).
     static let systemAccent: HardwareControl<Int> = HardwareControl(
@@ -345,12 +357,8 @@ enum HardwareControls {
         write: { value in
             if value == -999 {
                 CFPreferencesSetAppValue("AppleAccentColor" as CFString, nil, kCFPreferencesAnyApplication)
-                CFPreferencesSetAppValue("AppleHighlightColor" as CFString, nil, kCFPreferencesAnyApplication)
             } else {
                 CFPreferencesSetAppValue("AppleAccentColor" as CFString, NSNumber(value: value), kCFPreferencesAnyApplication)
-                if let accent = SystemAccent(rawValue: value) {
-                    CFPreferencesSetAppValue("AppleHighlightColor" as CFString, accent.highlightString as CFString, kCFPreferencesAnyApplication)
-                }
             }
             CFPreferencesAppSynchronize(kCFPreferencesAnyApplication)
             DistributedNotificationCenter.default().postNotificationName(
@@ -407,29 +415,35 @@ enum HardwareControls {
         }
     )
 
-    // MARK: Native macOS Desktop Wallpaper (NSWorkspace — Restores Exact Original Wallpaper!)
+    static let builtInWallpaperKey = "builtIn"
 
-    static func desktopWallpaper(includeExternal: Bool) -> HardwareControl<String> {
-        HardwareControl(
-            read: {
-                guard let screen = NSScreen.screens.first(where: \.isBuiltInDisplay) ?? NSScreen.main ?? NSScreen.screens.first else {
-                    return nil
-                }
-                return NSWorkspace.shared.desktopImageURL(for: screen)?.path
-            },
-            write: { path in
-                let url = URL(fileURLWithPath: path)
-                guard FileManager.default.fileExists(atPath: url.path) else { return }
-                let screens = BuiltInDisplay.targetScreens(includeExternal: includeExternal)
-                let targets = screens.isEmpty ? [NSScreen.main].compactMap { $0 } : screens
-                for screen in targets {
-                    try? NSWorkspace.shared.setDesktopImageURL(url, for: screen, options: [:])
-                }
+    static func desktopWallpapers() -> [String: HardwareControl<String>] {
+        var controls: [String: HardwareControl<String>] = [:]
+        for screen in BuiltInDisplay.targetScreens(includeExternal: true) {
+            let key: String
+            if screen.isBuiltInDisplay {
+                key = builtInWallpaperKey
+            } else if let uuid = CGDisplayCreateUUIDFromDisplayID(screen.displayID)?.takeRetainedValue() {
+                key = CFUUIDCreateString(nil, uuid) as String
+            } else {
+                continue
             }
-        )
+            controls[key] = HardwareControl(
+                read: {
+                    guard let url = NSWorkspace.shared.desktopImageURL(for: screen), url.isFileURL,
+                          FileManager.default.isReadableFile(atPath: url.path) else { return nil }
+                    return url.path
+                },
+                write: { path in
+                    guard FileManager.default.isReadableFile(atPath: path) else { return }
+                    try? NSWorkspace.shared.setDesktopImageURL(URL(fileURLWithPath: path), for: screen, options: [:])
+                }
+            )
+        }
+        return controls
     }
 
-    // MARK: Keyboard Backlight (CoreBrightness KeyboardBrightnessClient with Native Fade)
+    // MARK: Keyboard Backlight
 
     private static let keyboardClient: NSObject? = {
         guard coreBrightnessLoaded,
@@ -440,20 +454,15 @@ enum HardwareControls {
     static let keyboardBacklight: HardwareControl<Float>? = {
         guard let client = keyboardClient else { return nil }
         let readSel = NSSelectorFromString("brightnessForKeyboard:")
-        let writeFadeSel = NSSelectorFromString("setBrightness:fadeSpeed:commit:forKeyboard:")
         let writeSel = NSSelectorFromString("setBrightness:forKeyboard:")
         guard client.responds(to: readSel), client.responds(to: writeSel) else { return nil }
 
         typealias GetIMP = @convention(c) (AnyObject, Selector, UInt64) -> Float
-        typealias SetFadeIMP = @convention(c) (AnyObject, Selector, Float, Int32, Bool, UInt64) -> Bool
         typealias SetIMP = @convention(c) (AnyObject, Selector, Float, UInt64) -> Bool
 
         guard let getMethod = class_getInstanceMethod(type(of: client), readSel) else { return nil }
         let getFn = unsafeBitCast(method_getImplementation(getMethod), to: GetIMP.self)
 
-        let fadeFn: SetFadeIMP? = class_getInstanceMethod(type(of: client), writeFadeSel).map {
-            unsafeBitCast(method_getImplementation($0), to: SetFadeIMP.self)
-        }
         let plainFn: SetIMP? = class_getInstanceMethod(type(of: client), writeSel).map {
             unsafeBitCast(method_getImplementation($0), to: SetIMP.self)
         }
@@ -467,11 +476,7 @@ enum HardwareControls {
             },
             write: { level in
                 let clamped = min(max(level, 0), 1)
-                if let fadeFn {
-                    _ = fadeFn(client, writeFadeSel, clamped, 280, true, keyboardID)
-                } else if let plainFn {
-                    _ = plainFn(client, writeSel, clamped, keyboardID)
-                }
+                _ = plainFn?(client, writeSel, clamped, keyboardID)
             }
         )
     }()

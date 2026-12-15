@@ -349,7 +349,7 @@ enum ColorGrade: String, Codable, CaseIterable, Identifiable {
         case .warmPaper: return "Book-like cream highlights, low glare"
         case .velvetDusk: return "Plum-indigo shadows, warm ivory text"
         case .nordicDaylight: return "Crisp daylight clarity & micro-contrast"
-        case .darkroomRed: return "Night-vision red spectrum, zero blue"
+        case .darkroomRed: return "Deep red with reduced blue"
         case .eInkMatte: return "Monochrome paper curve & crisp ink"
         }
     }
@@ -393,19 +393,6 @@ enum SystemAccent: Int, Codable, CaseIterable, Identifiable {
         }
     }
 
-    /// Standard macOS `AppleHighlightColor` string matching this accent.
-    var highlightString: String {
-        switch self {
-        case .blue: return "0.698039 0.843137 1.000000 Blue"
-        case .purple: return "0.968627 0.831373 1.000000 Purple"
-        case .pink: return "1.000000 0.749020 0.823529 Pink"
-        case .red: return "1.000000 0.733333 0.721569 Red"
-        case .orange: return "1.000000 0.874510 0.701961 Orange"
-        case .yellow: return "1.000000 0.937255 0.690196 Yellow"
-        case .green: return "0.752941 0.964706 0.678431 Green"
-        case .graphite: return "0.847059 0.847059 0.862745 Graphite"
-        }
-    }
 }
 
 enum StudioWallpaper: String, Codable, CaseIterable, Identifiable {
@@ -436,8 +423,9 @@ enum StudioWallpaper: String, Codable, CaseIterable, Identifiable {
            FileManager.default.fileExists(atPath: res.path) {
             return res
         }
-        let dev = FileManager.default.homeDirectoryForCurrentUser
-            .appendingPathComponent(".t3/projects/easy-man/assets/Wallpapers")
+        guard Bundle.main.bundleURL.pathExtension != "app" else { return nil }
+        let dev = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
+            .appendingPathComponent("assets/Wallpapers")
             .appendingPathComponent(filename)
         return FileManager.default.fileExists(atPath: dev.path) ? dev : nil
     }
@@ -551,7 +539,8 @@ struct DisplayProfile: Codable, Equatable {
 
     var resolvedWallpaperURL: URL? {
         guard wallpaperEnabled else { return nil }
-        if let custom = customWallpaperPath, FileManager.default.fileExists(atPath: custom) {
+        if let custom = customWallpaperPath {
+            guard FileManager.default.isReadableFile(atPath: custom) else { return nil }
             return URL(fileURLWithPath: custom)
         }
         return studioWallpaper.fileURL
@@ -944,10 +933,9 @@ struct EnvironmentScene: Codable, Identifiable, Equatable {
             focus: FocusProfile(spotlightEnabled: true, spotlightOpacity: 0.36, spotlightBlur: true, spotlightWarmTone: false, autoHideDock: true, hideDesktopIcons: false)
         )
 
-        // 6. Darkroom — True zero-blue midnight bunker for late sessions
         let darkroom = EnvironmentScene(
             name: "Darkroom",
-            subtitle: "Zero-blue night-vision red shift, low glare, and dim keys",
+            subtitle: "Deep red, reduced blue, low glare, and dim keys",
             palette: .solstice,
             iconOverride: "moon.haze.fill",
             display: DisplayProfile(
@@ -973,8 +961,7 @@ struct EnvironmentScene: Codable, Identifiable, Equatable {
                 studioWallpaper: .emberVoid
             ),
             comfort: ComfortProfile(appearanceEnabled: true, darkMode: true, systemAccent: .red, reduceMotion: true),
-            focus: FocusProfile(spotlightEnabled: true, spotlightOpacity: 0.46, spotlightBlur: true, spotlightWarmTone: true, autoHideDock: true, hideDesktopIcons: false),
-            appComfort: AppComfortProfile(applyToBrowsers: false, applyToEditors: true, editorFontDelta: 2)
+            focus: FocusProfile(spotlightEnabled: true, spotlightOpacity: 0.46, spotlightBlur: true, spotlightWarmTone: true, autoHideDock: true, hideDesktopIcons: false)
         )
 
         return [takeItEasy, deepWork, readingRoom, evening, paperInk, darkroom]
@@ -1185,18 +1172,52 @@ struct EnvironmentLibrary: Codable, Equatable {
     }
 
     static func load(from defaults: UserDefaults = .standard) -> EnvironmentLibrary {
-        if let data = defaults.data(forKey: storageKey),
-           let decoded = try? JSONDecoder().decode(EnvironmentLibrary.self, from: data),
-           decoded.scenes.count >= 2 {
+        for key in [storageKey, "studio_v5", "studio_v4", previousV3StorageKey] {
+            guard let data = defaults.data(forKey: key),
+                  var decoded = try? JSONDecoder().decode(EnvironmentLibrary.self, from: data),
+                  decoded.scenes.count >= 2 else { continue }
+            let starters = EnvironmentScene.starterLibrary()
+            for index in decoded.scenes.indices {
+                let scene = decoded.scenes[index]
+                guard scene.iconOverride != nil,
+                      let starter = starters.first(where: { $0.name == scene.name && $0.iconOverride == scene.iconOverride }) else { continue }
+                if key == "studio_v5" {
+                    var oldFocus = starter.focus
+                    var oldSubtitle = starter.subtitle
+                    switch scene.name {
+                    case "Deep Work":
+                        oldSubtitle = "Crisp Nordic clarity, strong bokeh spotlight, hidden Dock & icons"
+                        oldFocus.hideDesktopIcons = true
+                    case "Reading", "Paper & Ink":
+                        oldFocus.hideDesktopIcons = true
+                    case "Evening":
+                        oldSubtitle = "Velvet dusk blacks, warm amber highlights, hidden Dock & menu bar"
+                        oldFocus.autoHideMenuBar = true
+                    case "Darkroom":
+                        oldSubtitle = "Zero-blue night-vision red shift, ultra-dim screen & keys, obsidian bunker"
+                        oldFocus.spotlightOpacity = 0.52
+                        oldFocus.autoHideMenuBar = true
+                        oldFocus.hideDesktopIcons = true
+                    default: break
+                    }
+                    if scene.subtitle == oldSubtitle && scene.focus == oldFocus {
+                        decoded.scenes[index].focus = starter.focus
+                        decoded.scenes[index].subtitle = starter.subtitle
+                    }
+                }
+                if scene.name == "Darkroom" && ["Zero-blue night-vision red shift, low glare, and dim keys", "Zero-blue night-vision red shift, ultra-dim screen & keys, obsidian bunker"].contains(scene.subtitle) {
+                    if scene.appComfort == AppComfortProfile(applyToEditors: true) {
+                        decoded.scenes[index].appComfort.applyToEditors = false
+                    }
+                    decoded.scenes[index].subtitle = starter.subtitle
+                }
+            }
+            if key != storageKey && defaults.data(forKey: storageKey) == nil { decoded.save(to: defaults) }
             return decoded
         }
-        // Attempt graceful migration only when testing explicit legacy v2 payloads without v5
-        if defaults.data(forKey: "studio_v4") == nil,
-           let legacyData = defaults.data(forKey: legacyStorageKey),
-           let migrated = migrateLegacyV2(data: legacyData) {
-            return migrated
-        }
-        return defaultLibrary()
+        let library = defaults.data(forKey: legacyStorageKey).flatMap(migrateLegacyV2) ?? defaultLibrary()
+        if defaults.data(forKey: storageKey) == nil { library.save(to: defaults) }
+        return library
     }
 
     func save(to defaults: UserDefaults = .standard) {

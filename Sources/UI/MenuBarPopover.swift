@@ -19,16 +19,16 @@ struct MenuBarControlCenterView: View {
             // Minimal Status Row
             HStack(spacing: 8) {
                 Circle()
-                    .fill(app.active != nil ? Color.green : Color.secondary.opacity(0.4))
+                    .fill(app.previewing ? Color.orange : (app.active != nil ? Color.green : Color.secondary.opacity(0.4)))
                     .frame(width: 7, height: 7)
 
-                Text(app.active != nil ? app.activeSceneTitle : "Usual")
+                Text(app.activeSceneTitle)
                     .font(.system(size: 13, weight: .semibold))
                     .lineLimit(1)
 
                 Spacer()
 
-                if app.active != nil || app.needsRestore {
+                if app.active != nil || app.previewing || app.needsRestore {
                     Button("Back to Usual") {
                         app.restoreUsual()
                     }
@@ -54,10 +54,7 @@ struct MenuBarControlCenterView: View {
                 rightScene: app.library.scene(app.library.relaxedID),
                 amount: Binding(
                     get: { app.library.blendAmount },
-                    set: { newVal in
-                        app.library.blendAmount = newVal
-                        app.applyBlendLive()
-                    }
+                    set: app.setLiveBlendAmount
                 ),
                 compact: true
             )
@@ -65,15 +62,20 @@ struct MenuBarControlCenterView: View {
             .background(.quaternary.opacity(0.45), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
 
             // One-Click Vibes (Clean 2-Column Control Center Grid)
-            LazyVGrid(columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)], spacing: 8) {
-                ForEach(app.library.scenes.prefix(6)) { scene in
-                    ControlCenterVibeTile(
-                        scene: scene,
-                        isActive: app.active?.id == scene.id
-                    ) {
-                        app.toggleScene(scene)
-                    }
-                }
+            if app.library.scenes.count > 6 {
+                ScrollView { vibeGrid }
+                    .frame(height: 176)
+            } else {
+                vibeGrid
+            }
+
+            if let notice = app.notes.first {
+                Text(notice)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(2)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .help(app.notes.joined(separator: "\n"))
             }
 
             Divider().opacity(0.4)
@@ -106,6 +108,16 @@ struct MenuBarControlCenterView: View {
         .background(.regularMaterial)
     }
 
+    private var vibeGrid: some View {
+        LazyVGrid(columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)], spacing: 8) {
+            ForEach(app.library.scenes) { scene in
+                ControlCenterVibeTile(scene: scene, isActive: !app.previewing && app.active?.id == scene.id) {
+                    app.toggleScene(scene)
+                }
+            }
+        }
+    }
+
     private var popoverVersionLabel: String {
         switch updater.state {
         case .checking: return "Checking…"
@@ -123,7 +135,7 @@ struct MenuBarControlCenterView: View {
             ProgressView().controlSize(.mini)
         case .localUpdateAvailable(_, let available, _):
             Button("Install \(available)") {
-                updater.performUpdate { app.handleTermination() }
+                updater.performUpdate()
             }
             .buttonStyle(.borderedProminent)
             .controlSize(.mini)
@@ -137,10 +149,14 @@ struct MenuBarControlCenterView: View {
         case .upToDate:
             if UpdateEngine.hasLocalSourceRepo {
                 Button("Reinstall") {
-                    updater.performUpdate { app.handleTermination() }
+                    updater.performUpdate()
                 }
                 .buttonStyle(.bordered)
                 .controlSize(.mini)
+            } else {
+                Button("Check") { updater.checkForUpdates() }
+                    .buttonStyle(.bordered)
+                    .controlSize(.mini)
             }
         case .idle, .failed:
             Button("Update") {

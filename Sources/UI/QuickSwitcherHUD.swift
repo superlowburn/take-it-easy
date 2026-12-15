@@ -30,7 +30,7 @@ struct QuickSwitcherHUDView: View {
                 Text("Take It Easy")
                     .font(.system(size: 13.5, weight: .bold, design: .rounded))
                     .foregroundStyle(.white)
-                if app.active != nil {
+                if app.active != nil || app.previewing || app.needsRestore {
                     Text(app.activeSceneTitle)
                         .font(.system(size: 11.5, weight: .medium))
                         .foregroundStyle(.white.opacity(0.75))
@@ -51,10 +51,7 @@ struct QuickSwitcherHUDView: View {
                 rightScene: app.library.scene(app.library.relaxedID),
                 amount: Binding(
                     get: { app.library.blendAmount },
-                    set: { next in
-                        app.library.blendAmount = next
-                        app.applyBlendLive()
-                    }
+                    set: app.setLiveBlendAmount
                 ),
                 compact: true
             )
@@ -70,7 +67,7 @@ struct QuickSwitcherHUDView: View {
             ScrollViewReader { proxy in
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 10) {
-                        hudUsualCard(isFocused: focusedIndex == 0, isActive: app.active == nil)
+                        hudUsualCard(isFocused: focusedIndex == 0, isActive: app.active == nil && !app.previewing && !app.needsRestore)
                             .id(0)
                             .onTapGesture {
                                 focusedIndex = 0
@@ -248,6 +245,7 @@ struct QuickSwitcherHUDView: View {
     private func installKeyboardMonitor() {
         removeKeyboardMonitor()
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+            guard app.isHUDVisible, event.window is HUDPanel else { return event }
             switch Int(event.keyCode) {
             case kVK_Escape:
                 onDismiss()
@@ -266,12 +264,10 @@ struct QuickSwitcherHUDView: View {
                 onDismiss()
                 return nil
             case kVK_ANSI_LeftBracket:
-                app.library.blendAmount = max(0, app.library.blendAmount - 0.1)
-                app.applyBlendLive()
+                app.setLiveBlendAmount(app.library.blendAmount - 0.1)
                 return nil
             case kVK_ANSI_RightBracket:
-                app.library.blendAmount = min(1, app.library.blendAmount + 0.1)
-                app.applyBlendLive()
+                app.setLiveBlendAmount(app.library.blendAmount + 0.1)
                 return nil
             default:
                 let numberKeys = [kVK_ANSI_1, kVK_ANSI_2, kVK_ANSI_3, kVK_ANSI_4, kVK_ANSI_5, kVK_ANSI_6, kVK_ANSI_7, kVK_ANSI_8, kVK_ANSI_9]
@@ -396,6 +392,7 @@ final class QuickSwitcherPanelController {
             panel.animator().alphaValue = 0
         }, completionHandler: {
             panel.orderOut(nil)
+            panel.contentView = nil
         })
     }
 }

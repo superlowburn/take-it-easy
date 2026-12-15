@@ -89,13 +89,20 @@ final class HotkeyManager {
         if library.toggleHotkey.isValid {
             wanted.append((.toggleFavorite, library.toggleHotkey))
         }
-        if library.hudHotkey.isValid && library.hudHotkey != library.toggleHotkey {
-            wanted.append((.toggleHUD, library.hudHotkey))
+        if library.hudHotkey.isValid {
+            if library.hudHotkey == library.toggleHotkey {
+                conflicts.append("\(library.hudHotkey.displayString) already toggles your favorite. Choose another Quick Switcher shortcut.")
+            } else {
+                wanted.append((.toggleHUD, library.hudHotkey))
+            }
         }
         var seenBindings = Set(wanted.map(\.binding))
         for scene in library.scenes {
-            if let hk = scene.hotkey, hk.isValid, seenBindings.insert(hk).inserted {
-                wanted.append((.scene(scene.id), hk))
+            guard let binding = scene.hotkey, binding.isValid else { continue }
+            if seenBindings.insert(binding).inserted {
+                wanted.append((.scene(scene.id), binding))
+            } else {
+                conflicts.append("\(binding.displayString) already in use. Choose another shortcut for \(scene.title).")
             }
         }
 

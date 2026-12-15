@@ -27,6 +27,12 @@ final class PendingSessionState: Codable {
     var menuBarAutoHide: PendingChange<Bool>?
     var hideDesktopIcons: PendingChange<Bool>?
     var desktopWallpaper: PendingChange<String>?
+    private var wallpaperByDisplay: [String: PendingChange<String>]?
+
+    var wallpapers: [String: PendingChange<String>] {
+        get { wallpaperByDisplay ?? [:] }
+        set { wallpaperByDisplay = newValue.isEmpty ? nil : newValue }
+    }
 
     var isEmpty: Bool {
         brightness == nil &&
@@ -43,7 +49,7 @@ final class PendingSessionState: Codable {
             dockTileSize == nil &&
             menuBarAutoHide == nil &&
             hideDesktopIcons == nil &&
-            desktopWallpaper == nil
+            desktopWallpaper == nil && wallpapers.isEmpty
     }
 
     func save(to defaults: UserDefaults, key: String = "restore_v3") {
@@ -72,25 +78,32 @@ final class PendingSessionState: Codable {
 
         // Respect manual user overrides made outside Take It Easy
         if let prior, !equal(current, prior.target) {
-            self[keyPath: keyPath] = nil
             if desired.map({ equal($0, prior.target) }) ?? true {
+                if desired == nil { self[keyPath: keyPath] = nil }
                 if !equal(current, prior.before) {
                     notes.append("Kept your manual \(name.lowercased()) change.")
                 }
                 return
             }
+            self[keyPath: keyPath] = nil
         }
 
         let original = self[keyPath: keyPath]?.before ?? current
         let target = desired ?? original
 
         if !equal(target, current) {
-            self[keyPath: keyPath] = PendingChange(before: original, target: target, name: name)
-            save(to: defaults, key: storageKey)
+            if !equal(target, original) {
+                self[keyPath: keyPath] = PendingChange(before: original, target: target, name: name)
+                save(to: defaults, key: storageKey)
+            }
             control.write(target)
 
             if verifyAfterWrite {
                 if control.read().map({ equal($0, target) }) != true {
+                    if equal(target, original) {
+                        notes.append("Couldn’t restore \(name.lowercased()). Try Back to Usual again.")
+                        return
+                    }
                     control.write(original)
                     if control.read().map({ equal($0, original) }) == true {
                         self[keyPath: keyPath] = nil
@@ -127,7 +140,9 @@ struct ControlBackend {
     var dockTileSize: () -> HardwareControl<Float>?
     var menuBarAutoHide: () -> HardwareControl<Bool>?
     var hideDesktopIcons: () -> HardwareControl<Bool>?
-    var desktopWallpaper: (Bool) -> HardwareControl<String>?
+    var desktopWallpapers: () -> [String: HardwareControl<String>]
+    var finishBrightnessAnimation: () -> Void = {}
+    var canChangeAccessibility: () -> Bool = { true }
 
     static let live = ControlBackend(
         displayBrightness: { id, animated in HardwareControls.brightness(id, animated: animated) },
@@ -145,7 +160,9 @@ struct ControlBackend {
         dockTileSize: { HardwareControls.dockTileSize },
         menuBarAutoHide: { HardwareControls.menuBarAutoHide },
         hideDesktopIcons: { HardwareControls.hideDesktopIcons },
-        desktopWallpaper: { includeExt in HardwareControls.desktopWallpaper(includeExternal: includeExt) }
+        desktopWallpapers: HardwareControls.desktopWallpapers,
+        finishBrightnessAnimation: HardwareControls.finishBrightnessAnimation,
+        canChangeAccessibility: { HardwareControls.canChangeAccessibility }
     )
 }
 
@@ -187,6 +204,10 @@ final class SessionEngine {
         if let data = defaults.data(forKey: storageKey),
            let saved = try? JSONDecoder().decode(PendingSessionState.self, from: data) {
             pending = saved
+            if let legacy = pending.desktopWallpaper {
+                pending.wallpapers[HardwareControls.builtInWallpaperKey] = legacy
+                pending.desktopWallpaper = nil
+            }
             restoreUsual(animated: false)
         }
     }
@@ -205,9 +226,10 @@ final class SessionEngine {
 
     func apply(display: DisplayProfile, comfort: ComfortProfile, focus: FocusProfile, animated: Bool) {
         notes = []
+        if pending.brightness != nil { backend.finishBrightnessAnimation() }
         let builtIn = allowDisplayModeSwitch ? BuiltInDisplay() : nil
         if scale == nil && pending.brightness == nil {
-            pending.displayID = builtIn?.id ?? 1
+            pending.displayID = allowDisplayModeSwitch ? builtIn?.id : 1
         }
 
         if allowDisplayModeSwitch && (display.scaleEnabled || scale != nil) {
@@ -217,8 +239,10 @@ final class SessionEngine {
         let floatClose: (Float, Float) -> Bool = { abs($0 - $1) < 0.015 }
 
         // Display Brightness (smooth animated fade when switching environments!)
-        let brightnessControl = pending.displayID.flatMap { backend.displayBrightness($0, animated) }
         let safeBrightness = (0.05...1.0).contains(display.brightness)
+        let fade = animated && display.brightnessEnabled && safeBrightness &&
+            pending.brightness.map { !floatClose($0.before, display.brightness) } ?? true
+        let brightnessControl = pending.displayID.flatMap { backend.displayBrightness($0, fade) }
         if display.brightnessEnabled && !safeBrightness {
             notes.append("Brightness outside safe range (5–100%).")
         }
@@ -230,11 +254,10 @@ final class SessionEngine {
             notes: &notes,
             defaults: defaults,
             storageKey: storageKey,
-            verifyAfterWrite: !animated,
+            verifyAfterWrite: !fade,
             equal: floatClose
         )
 
-        // Keyboard Backlight (native hardware fade)
         let safeKB = (0.0...1.0).contains(display.keyboardBacklight)
         pending.update(
             \.keyboardBacklight,
@@ -313,9 +336,19 @@ final class SessionEngine {
         }
 
         // Accessibility Comfort
-        pending.update(\.reduceMotion, name: "Reduce motion", control: backend.reduceMotion(), desired: comfort.reduceMotion, notes: &notes, defaults: defaults, storageKey: storageKey)
-        pending.update(\.reduceTransparency, name: "Reduce transparency", control: backend.reduceTransparency(), desired: comfort.reduceTransparency, notes: &notes, defaults: defaults, storageKey: storageKey)
-        pending.update(\.increaseContrast, name: "Increase contrast", control: backend.increaseContrast(), desired: comfort.increaseContrast, notes: &notes, defaults: defaults, storageKey: storageKey)
+        let restoringAccessibility = pending.reduceMotion != nil || pending.reduceTransparency != nil || pending.increaseContrast != nil
+        let requestsAccessibility = comfort.reduceMotion != nil || comfort.reduceTransparency != nil || comfort.increaseContrast != nil
+        if restoringAccessibility || requestsAccessibility {
+            if backend.canChangeAccessibility() {
+                pending.update(\.reduceMotion, name: "Reduce motion", control: backend.reduceMotion(), desired: comfort.reduceMotion, notes: &notes, defaults: defaults, storageKey: storageKey)
+                pending.update(\.reduceTransparency, name: "Reduce transparency", control: backend.reduceTransparency(), desired: comfort.reduceTransparency, notes: &notes, defaults: defaults, storageKey: storageKey)
+                pending.update(\.increaseContrast, name: "Increase contrast", control: backend.increaseContrast(), desired: comfort.increaseContrast, notes: &notes, defaults: defaults, storageKey: storageKey)
+            } else {
+                notes.append(restoringAccessibility
+                    ? "Restore pending. Allow Accessibility access, then choose Back to Usual."
+                    : "Skipped motion, transparency and contrast settings. No Accessibility access.")
+            }
+        }
 
         // Zen Controls: Dock Auto-Hide, Dock Icon Size, Menu Bar, Desktop Icons
         pending.update(\.dockAutoHide, name: "Auto-hide Dock", control: backend.dockAutoHide(), desired: focus.autoHideDock, notes: &notes, defaults: defaults, storageKey: storageKey)
@@ -333,19 +366,26 @@ final class SessionEngine {
         pending.update(\.menuBarAutoHide, name: "Auto-hide menu bar", control: backend.menuBarAutoHide(), desired: focus.autoHideMenuBar, notes: &notes, defaults: defaults, storageKey: storageKey, verifyAfterWrite: false)
         pending.update(\.hideDesktopIcons, name: "Hide desktop icons", control: backend.hideDesktopIcons(), desired: focus.hideDesktopIcons ? true : nil, notes: &notes, defaults: defaults, storageKey: storageKey, verifyAfterWrite: false)
 
-        // Real Native macOS Desktop Wallpaper (Restores exact original wallpaper on Usual / quit / crash!)
-        pending.update(
-            \.desktopWallpaper,
-            name: "Desktop wallpaper",
-            control: backend.desktopWallpaper(display.includeExternalDisplays),
-            desired: display.resolvedWallpaperURL?.path,
-            notes: &notes,
-            defaults: defaults,
-            storageKey: storageKey,
-            verifyAfterWrite: false
-        )
-
+        updateWallpapers(display)
         pending.save(to: defaults, key: storageKey)
+    }
+
+    private func updateWallpapers(_ display: DisplayProfile) {
+        guard display.wallpaperEnabled || !pending.wallpapers.isEmpty else { return }
+        let controls = backend.desktopWallpapers()
+        let path = display.resolvedWallpaperURL?.path
+        let targets = Set(controls.keys.filter { display.includeExternalDisplays || $0 == HardwareControls.builtInWallpaperKey })
+        if display.wallpaperEnabled {
+            if path == nil { notes.append("Wallpaper image unavailable. Choose another image.") }
+            if targets.isEmpty { notes.append("No unmirrored display available for wallpaper.") }
+        }
+        for key in targets.union(pending.wallpapers.keys) {
+            pending.update(
+                \.wallpapers[key], name: "Desktop wallpaper", control: controls[key],
+                desired: targets.contains(key) ? path : nil, notes: &notes,
+                defaults: defaults, storageKey: storageKey
+            )
+        }
     }
 
     private func changeScale(_ builtIn: BuiltInDisplay?, _ display: DisplayProfile) {

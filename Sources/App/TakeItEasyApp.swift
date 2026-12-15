@@ -173,7 +173,7 @@ final class TakeItEasyDelegate: NSObject, NSApplicationDelegate, NSWindowDelegat
     private func showQuickContextMenu() {
         closePopover()
         let menu = NSMenu()
-        if app.active != nil || app.needsRestore {
+        if app.active != nil || app.previewing || app.needsRestore {
             let item = menu.addItem(withTitle: "Back to Usual", action: #selector(restoreFromMenu), keyEquivalent: "")
             item.target = self
             menu.addItem(.separator())
@@ -203,14 +203,8 @@ final class TakeItEasyDelegate: NSObject, NSApplicationDelegate, NSWindowDelegat
     }
 
     @objc private func triggerUpdate() {
-        if UpdateEngine.hasLocalSourceRepo {
-            app.updater.performUpdate { [weak self] in
-                self?.app.handleTermination()
-            }
-        } else {
-            openStudio()
-            app.updater.checkForUpdates()
-        }
+        openStudio()
+        app.updater.checkForUpdates()
     }
 
     private func removePopoverClickMonitor() {

@@ -30,11 +30,14 @@ final class AppController: ObservableObject {
             }
             if previewing {
                 queueLivePreview()
-            } else if let currentActive = active {
-                // If the user tweaks an active environment live from the Menu Bar Control Center, reflect instantly
-                if currentActive.id == EnvironmentScene.blendID && oldValue.blendAmount != library.blendAmount {
-                    applyBlendLive()
-                }
+            } else if active?.id == EnvironmentScene.blendID,
+                      oldValue.blendAmount != library.blendAmount ||
+                      oldValue.scene(oldValue.productiveID) != library.scene(library.productiveID) ||
+                      oldValue.scene(oldValue.relaxedID) != library.scene(library.relaxedID) {
+                let blend = blendedScene()
+                active = blend
+                render(blend, animated: false)
+                updateTypography(for: blend)
             }
             if oldValue.scenes.map(\.title) != library.scenes.map(\.title) {
                 onStatusChanged?()
@@ -70,16 +73,18 @@ final class AppController: ObservableObject {
     private let headlessMode: Bool
     private var isBootstrapping = true
     private var previewWorkItem: DispatchWorkItem?
+    private var typographyWorkItem: DispatchWorkItem?
     private var scheduleTimer: Timer?
     private var lastScheduleTick = Date()
     private var shown: EnvironmentScene?
 
-    var needsRestore: Bool { session.hasChanges }
+    var needsRestore: Bool { session.hasChanges || typography.hasPendingFonts }
     var activeSceneTitle: String {
+        if previewing { return "Previewing \(selectedScene.title)" }
         if let active {
             return title(for: active)
         }
-        return "Usual"
+        return needsRestore ? "Restore pending" : "Usual"
     }
 
     var isBlendingSelection: Bool {
@@ -116,7 +121,7 @@ final class AppController: ObservableObject {
         self.session = SessionEngine(defaults: defaults, allowDisplayModeSwitch: !headless)
         self.colorGrade = ColorGradeEngine()
         self.overlays = AtmosphereOverlayEngine()
-        self.typography = TypographyEngine()
+        self.typography = TypographyEngine(defaults: defaults)
         self.focus = FocusShortcutsEngine()
         self.hotkeys = HotkeyManager()
         self.updater = UpdateEngine()
@@ -230,7 +235,7 @@ final class AppController: ObservableObject {
         if let gray = HardwareControls.eInkGrayscale?.read(), gray {
             captured.display.eInkMode = true
         }
-        if let dark = HardwareControls.darkMode?.read() {
+        if !HardwareControls.isAutoAppearance, let dark = HardwareControls.darkMode?.read() {
             captured.comfort.appearanceEnabled = true
             captured.comfort.darkMode = dark
         }
@@ -241,9 +246,28 @@ final class AppController: ObservableObject {
         captured.comfort.reduceMotion = HardwareControls.reduceMotion?.read()
         captured.comfort.reduceTransparency = HardwareControls.reduceTransparency?.read()
         captured.comfort.increaseContrast = HardwareControls.increaseContrast?.read()
+        captured.comfort.systemAccent = HardwareControls.systemAccent.read().flatMap(SystemAccent.init(rawValue:))
         captured.focus.autoHideDock = HardwareControls.dockAutoHide?.read()
+        captured.focus.autoHideMenuBar = HardwareControls.menuBarAutoHide.read()
+        if let size = HardwareControls.dockTileSize?.read() {
+            captured.focus.dockSizeEnabled = true
+            captured.focus.dockTileSize = size
+        }
+        if let path = HardwareControls.desktopWallpapers()[HardwareControls.builtInWallpaperKey]?.read() {
+            captured.display.wallpaperEnabled = true
+            if let bundled = StudioWallpaper.allCases.first(where: { $0.fileURL?.path == path }) {
+                captured.display.studioWallpaper = bundled
+            } else {
+                captured.display.customWallpaperPath = path
+            }
+        }
+        captured.display.includeExternalDisplays = false
 
         if let current = shown {
+            captured.display.includeExternalDisplays = current.display.includeExternalDisplays && current.display.wallpaperEnabled
+            captured.display.colorGrade = current.display.colorGrade
+            captured.display.contrast = current.display.contrast
+            captured.display.whiteSoftness = current.display.whiteSoftness
             captured.display.kelvinEnabled = current.display.kelvinEnabled
             captured.display.kelvin = current.display.kelvin
             captured.display.extraDimEnabled = current.display.extraDimEnabled
@@ -252,6 +276,8 @@ final class AppController: ObservableObject {
             captured.display.vignetteIntensity = current.display.vignetteIntensity
             captured.focus.spotlightEnabled = current.focus.spotlightEnabled
             captured.focus.spotlightOpacity = current.focus.spotlightOpacity
+            captured.focus.spotlightWarmTone = current.focus.spotlightWarmTone
+            captured.focus.spotlightBlur = current.focus.spotlightBlur
             captured.appComfort = current.appComfort
         }
 
@@ -316,12 +342,16 @@ final class AppController: ObservableObject {
     }
 
     func applyBlendLive() {
-        let blend = blendedScene()
-        active = blend
-        render(blend, animated: false)
+        activate(blendedScene(), animated: false)
     }
 
-    func activate(_ scene: EnvironmentScene?) {
+    func setLiveBlendAmount(_ amount: Double) {
+        let alreadyBlending = !previewing && active?.id == EnvironmentScene.blendID
+        library.blendAmount = min(1, max(0, amount))
+        if !alreadyBlending { applyBlendLive() }
+    }
+
+    func activate(_ scene: EnvironmentScene?, animated: Bool? = nil) {
         lastScheduleTick = Date()
         previewWorkItem?.cancel()
         previewWorkItem = nil
@@ -334,11 +364,28 @@ final class AppController: ObservableObject {
                 studioSection = .scene(scene.id)
             }
         }
-        render(scene, animated: library.smoothTransitions)
+        render(scene, animated: animated ?? library.smoothTransitions)
         if !headlessMode {
             focus.switchTo(scene)
-            typography.apply(profile: scene?.appComfort)
+            updateTypography(for: scene)
         }
+    }
+
+    private func updateTypography(for scene: EnvironmentScene?) {
+        guard !headlessMode else { return }
+        typographyWorkItem?.cancel()
+        guard let scene, scene.id == EnvironmentScene.blendID,
+              scene.appComfort.applyToBrowsers || scene.appComfort.applyToEditors else {
+            typography.apply(profile: scene?.appComfort)
+            refreshNotes()
+            return
+        }
+        let work = DispatchWorkItem { [weak self] in
+            self?.typography.apply(profile: scene.appComfort)
+            self?.refreshNotes()
+        }
+        typographyWorkItem = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25, execute: work)
     }
 
     func toggleScene(_ scene: EnvironmentScene) {
@@ -408,7 +455,7 @@ final class AppController: ObservableObject {
 
     func handleTermination() {
         previewWorkItem?.cancel()
-        HardwareControls.cancelBrightnessAnimation()
+        typographyWorkItem?.cancel()
         colorGrade.restore(animated: false)
         overlays.hideAll(animated: false)
         session.restoreUsual(animated: false)
@@ -476,15 +523,14 @@ final class AppController: ObservableObject {
         guard !headlessMode else { return }
         session.apply(scene: scene, animated: animated)
         colorGrade.apply(display: scene?.display, animated: animated)
-        var combined = session.notes + hotkeys.conflicts
-        if let overlayNote = overlays.apply(scene: scene, animated: animated) {
-            combined.append(overlayNote)
-        }
-        notes = combined
-        onStatusChanged?()
+        overlayNote = overlays.apply(scene: scene, animated: animated)
+        refreshNotes()
     }
 
+    private var overlayNote: String?
+
     private func refreshNotes() {
-        notes = session.notes + hotkeys.conflicts
+        notes = session.notes + typography.editorNotes + hotkeys.conflicts + [overlayNote].compactMap { $0 }
+        onStatusChanged?()
     }
 }

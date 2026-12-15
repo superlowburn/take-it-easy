@@ -24,11 +24,11 @@ final class UpdateEngine: ObservableObject {
     nonisolated static let installedAppURL = URL(fileURLWithPath: "/Applications/Take It Easy.app")
 
     static var shortVersion: String {
-        Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "3.3.1"
+        Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "3.3.2"
     }
 
     static var buildNumber: String {
-        Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "7"
+        Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "9"
     }
 
     static var displayVersion: String {
@@ -37,7 +37,8 @@ final class UpdateEngine: ObservableObject {
 
     static var sourceDirectory: URL? {
         if let path = Bundle.main.object(forInfoDictionaryKey: "EasySourceDirectory") as? String,
-           FileManager.default.fileExists(atPath: path) {
+           FileManager.default.isReadableFile(atPath: path + "/Scripts/install.swift"),
+           FileManager.default.isReadableFile(atPath: path + "/Makefile") {
             return URL(fileURLWithPath: path)
         }
         return nil
@@ -64,7 +65,9 @@ final class UpdateEngine: ObservableObject {
 
     /// Checks local dev repo if present; otherwise checks public GitHub Releases API cleanly!
     func checkForUpdates() {
-        guard case .updating = state else {
+        switch state {
+        case .checking, .updating: return
+        default:
             state = .checking
             let currentShort = Self.shortVersion
             let currentBuild = Self.buildNumber
@@ -74,10 +77,15 @@ final class UpdateEngine: ObservableObject {
             Task.detached(priority: .userInitiated) {
                 if let repo = localRepo {
                     let plistURL = repo.appendingPathComponent("Info.plist")
-                    let sourcePlist = NSDictionary(contentsOf: plistURL)
-                    let repoShort = sourcePlist?["CFBundleShortVersionString"] as? String ?? currentShort
-                    let repoBuild = sourcePlist?["CFBundleVersion"] as? String ?? currentBuild
-                    let versionNewer = (Int(repoBuild) ?? 0) > (Int(currentBuild) ?? 0) || repoShort != currentShort
+                    guard let sourcePlist = NSDictionary(contentsOf: plistURL),
+                          sourcePlist["CFBundleIdentifier"] as? String == Bundle.main.bundleIdentifier,
+                          let repoShort = sourcePlist["CFBundleShortVersionString"] as? String,
+                          let repoBuild = sourcePlist["CFBundleVersion"] as? String else {
+                        await MainActor.run { self.state = .failed("Check workspace Info.plist.") }
+                        return
+                    }
+                    let versionNewer = Self.isVersion(repoShort, newerThan: currentShort) ||
+                        (repoShort == currentShort && (Int(repoBuild) ?? 0) > (Int(currentBuild) ?? 0))
                     let sourcesNewer = Self.areSourcesNewer(in: repo, than: installedBinary)
 
                     await MainActor.run {
@@ -87,6 +95,8 @@ final class UpdateEngine: ObservableObject {
                                 available: "v\(repoShort) (\(repoBuild))",
                                 reason: "New version ready"
                             )
+                        } else if repoShort != currentShort || repoBuild != currentBuild {
+                            self.state = .failed("Workspace version is older.")
                         } else if sourcesNewer {
                             self.state = .localUpdateAvailable(
                                 current: "v\(currentShort) (\(currentBuild))",
@@ -159,52 +169,40 @@ final class UpdateEngine: ObservableObject {
         NSWorkspace.shared.open(url)
     }
 
-    /// Rebuilds from local source repo when available, or opens the latest GitHub Release page for public installs.
-    func performUpdate(beforeRelaunch: @escaping () -> Void) {
-        if case .remoteUpdateAvailable(_, _, let url) = state {
-            openReleasePage(url)
-            return
-        }
+    func performUpdate() {
         guard let repo = Self.sourceDirectory else {
             checkForUpdates()
             return
         }
-        state = .updating(stage: "Building update…")
-
+        switch state {
+        case .localUpdateAvailable, .upToDate: break
+        default: return
+        }
+        state = .updating(stage: "Installing…")
         Task.detached(priority: .userInitiated) {
-            let buildOK = Self.runShell("/usr/bin/make build", in: repo)
-            guard buildOK else {
-                await MainActor.run { self.state = .failed("Build failed. Check workspace.") }
+            let installer = Process()
+            installer.executableURL = URL(fileURLWithPath: "/usr/bin/make")
+            installer.arguments = ["install", "INSTALL_APP=\(Self.installedAppURL.path)"]
+            installer.currentDirectoryURL = repo
+            installer.standardInput = FileHandle.nullDevice
+            do {
+                try installer.run()
+                installer.waitUntilExit()
+                guard installer.terminationStatus == 0 else { throw CocoaError(.fileWriteUnknown) }
+            } catch {
+                await MainActor.run { self.state = .failed("Install failed. Check workspace and permissions.") }
                 return
             }
 
-            await MainActor.run { self.state = .updating(stage: "Installing to /Applications…") }
-
-            let builtApp = repo.appendingPathComponent(".build/Easy.app")
-            let targetApp = Self.installedAppURL
-            let pid = ProcessInfo.processInfo.processIdentifier
-
-            await MainActor.run { beforeRelaunch() }
-
-            let script = """
-            while kill -0 \(pid) 2>/dev/null; do sleep 0.15; done
-            rm -rf "\(targetApp.path)"
-            cp -R "\(builtApp.path)" "\(targetApp.path)"
-            codesign --force --sign - "\(targetApp.path)" >/dev/null 2>&1 || true
-            open "\(targetApp.path)"
-            """
-
             let helper = Process()
             helper.executableURL = URL(fileURLWithPath: "/bin/sh")
-            helper.arguments = ["-c", script]
-            helper.standardInput = FileHandle.nullDevice
-            helper.standardOutput = FileHandle.nullDevice
-            helper.standardError = FileHandle.nullDevice
+            helper.arguments = ["-c", #"while kill -0 "$1" 2>/dev/null; do sleep 0.15; done; exec /usr/bin/open "$2""#,
+                                "relaunch", String(ProcessInfo.processInfo.processIdentifier), Self.installedAppURL.path]
             do {
                 try helper.run()
                 await MainActor.run { NSApp.terminate(nil) }
             } catch {
-                await MainActor.run { self.state = .failed("Couldn’t start installer.") }
+                await MainActor.run { self.state = .failed("Installed. Quit and reopen Take It Easy.") }
             }
         }
     }
@@ -227,20 +225,4 @@ final class UpdateEngine: ObservableObject {
         return false
     }
 
-    private nonisolated static func runShell(_ command: String, in directory: URL) -> Bool {
-        let p = Process()
-        p.executableURL = URL(fileURLWithPath: "/bin/sh")
-        p.arguments = ["-c", command]
-        p.currentDirectoryURL = directory
-        p.standardInput = FileHandle.nullDevice
-        p.standardOutput = FileHandle.nullDevice
-        p.standardError = FileHandle.nullDevice
-        do {
-            try p.run()
-            p.waitUntilExit()
-            return p.terminationStatus == 0
-        } catch {
-            return false
-        }
-    }
 }

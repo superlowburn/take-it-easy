@@ -1,10 +1,14 @@
 # Take It Easy
 
-**One click — or one glide — transforms your entire Mac environment smoothly and reversibly.**
+**Make your Mac easier to read and calmer to look at with one click — or one glide. Press again to snap cleanly back to your usual setup.**
 
-A native macOS menu bar app and Environment Studio built with SwiftUI, macOS Liquid Glass, 256-entry hardware RGB color-grading LUTs, Frosted Bokeh Window Spotlight, and real native desktop wallpapers.
+Instead of paying for and gluing together separate utilities and Shortcuts (f.lux, HazeOver, BetterDisplay presets, wallpaper switchers, Dock toggles), **Take It Easy** puts your whole Mac environment into one free, open-source native menu bar app:
 
-**[Download v3.3.1 for Apple Silicon Mac](https://github.com/superlowburn/take-it-easy/releases/latest)** · **macOS 15+ (Apple Silicon)** · **MIT License**
+- **One atomic, reversible environment** — Switch display scale, 256-entry hardware RGB color grades (pure blacks, hardware E-Ink grayscale, zero-blue Darkroom), Frosted Bokeh window spotlight, wallpaper, Dock, brightness, keyboard light, system accent, and optional browser/editor zoom together. Click **Back to Usual** (or quit) to restore your exact starting state, with crash recovery and respect for manual overrides.
+- **Live `Productive ↔ Relaxed` slider** — Glide smoothly between two environments from the menu bar, floating HUD (`⌃⇧⌘Space`), or Studio instead of flipping five separate toggles.
+- **Zero setup tax** — Six built-in vibes work out of the box (`⌃⇧⌘E` toggles your favorite), or customize and capture your current setup.
+
+**[Download the latest release](https://github.com/superlowburn/take-it-easy/releases/latest)** · **macOS 15+ (Apple Silicon)** · **MIT License**
 
 ![Menu Bar Control Center](assets/screenshots/menubar-control-center.png)
 
@@ -14,18 +18,19 @@ A native macOS menu bar app and Environment Studio built with SwiftUI, macOS Liq
 
 ### 1. Menu Bar Control Center
 Click the eye icon in your menu bar to slide **Productive ↔ Relaxed** live or jump straight into any environment in one click. Right-click for instant power actions and updates.
+If larger text crowds the menu bar, click **«** (Show Hidden Menu Bar Items) on supported macOS versions to find the eye again.
 
 ### 2. Floating Quick-Switcher HUD (`⌃⇧⌘Space`)
-Summon a floating Liquid Glass switcher over any app. Navigate with `←`/`→` or `1–6`, blend live with `[`/`]`, press `↩` to apply, or `0`/`⌫` to return to Usual.
+Navigate with `←`/`→` and press `↩` to apply, or press `1–9` to switch directly. Blend live with `[`/`]` or press `0`/`⌫` to return to Usual.
 
 ![Floating Quick-Switcher HUD](assets/screenshots/quick-switcher-hud.png)
 
 ### 3. Environment Studio
-Opens directly to **Productive ↔ Relaxed** with a live miniature MacBook preview that mirrors every change in real time.
+Pick the two ends of **Productive ↔ Relaxed**. The miniature Mac illustrates the look. Live Preview changes your actual display. Some settings, including display scale and wallpaper, switch in steps.
 
 ![Environment Studio — Productive ↔ Relaxed](assets/screenshots/studio-blend.png)
 
-Each environment editor follows Apple Human Interface Guidelines — tab-free, calm, and grouped around four everyday choices (**Look**, **Desktop Image**, **Comfort & Focus**, **Shortcut**), with deeper hardware & app controls tucked under **Fine-Tune & Hardware ›**.
+Edit **Look**, **Desktop Image**, **Comfort & Focus**, and **Shortcut**, or expand **Fine-Tune & Hardware** for more controls.
 
 ![Environment Studio — Evening Mode](assets/screenshots/studio-evening.png)
 
@@ -33,14 +38,16 @@ Each environment editor follows Apple Human Interface Guidelines — tab-free, c
 
 ## Six Opinionated Built-In Vibes
 
-| Mode | Color Grade & Light | Bundled Studio Wallpaper | Focus, Chrome & System |
+| Mode | Color & light | Wallpaper | Other settings |
 | :--- | :--- | :--- | :--- |
-| **Take it easy** | *Candlelight* (`3900K`, `55%` bright, `10%` dim, `20%` vignette) | Solstice Silk | Larger text, Amber accent, soft `28%` Bokeh Spotlight, `25%` keyboard light |
-| **Deep Work** | *Nordic* (`6500K`, `108%` contrast, `78%` bright, True Tone Off) | Glacier Monolith | Full workspace, Blue accent, `48%` Bokeh Spotlight, Auto-Hide Dock (small), Hide Desktop Icons |
-| **Reading** | *Warm Paper* (`3300K`, `90%` low-glare contrast, `22%` white softness) | Linen Sun | Larger text, Gold accent, Reduce Motion, `38%` Bokeh Spotlight, Browser Zoom `120%`, Auto-Hide Dock & Icons |
-| **Evening** | *Velvet Dusk* (`2650K`, Dark Mode, `35%` bright, `18%` dim, `34%` vignette) | Velvet Horizon | Larger text, Purple accent, Reduce Motion, `42%` Bokeh Spotlight, Auto-Hide Dock & Menu Bar, `12%` keyboard light |
-| **Paper & Ink** | *E-Ink* (Hardware Monochrome, Light Mode, `114%` crisp contrast) | Architectural Stone | Largest text, Graphite accent, `1.5×` pointer, Reduce Motion, Increase Contrast, `0%` keyboard light |
-| **Darkroom** | *Darkroom Red* (Zero-blue night-vision red shift, Dark Mode, `22%` bright) | Ember Void | Red accent, Reduce Motion, `52%` Bokeh Spotlight, Auto-Hide Dock, Menu Bar & Icons, `8%` keyboard light, Editor `+2pt` |
+| **Take it easy** | Candlelight, 3900K, 55% brightness | Solstice Silk | One step larger, orange accent, 28% spotlight, 25% keyboard light |
+| **Deep Work** | Nordic, 6500K, 78% brightness, True Tone off | Glacier Monolith | Usual scale, blue accent, 48% spotlight, small auto-hiding Dock |
+| **Reading** | Warm Paper, 3300K, 52% brightness | Linen Sun | One step larger, reduced motion, 38% spotlight, 120% browser zoom if permitted, auto-hiding Dock |
+| **Evening** | Velvet Dusk, 2650K, dark appearance, 36% brightness, 18% extra dim | Velvet Horizon | One step larger, reduced motion, 42% spotlight, auto-hiding Dock, 12% keyboard light |
+| **Paper & Ink** | Grayscale, light appearance, 114% contrast | Architectural Stone | One step larger, 1.5× pointer, reduced motion, increased contrast, keyboard light off |
+| **Darkroom** | Deep red with reduced blue, dark appearance, 30% brightness, 16% extra dim, 34% vignette | Ember Void | Usual scale, reduced motion, 46% spotlight, auto-hiding Dock, 10% keyboard light |
+
+These are the defaults for a new library. No starter hides desktop icons or the menu bar. Older or edited setups can differ. **One step larger** changes the built-in display scale, not the system font. Auto appearance stays in control when enabled.
 
 ### Take it easy — *Candlelight & Solstice Silk*
 ![Take it easy vibe](assets/screenshots/vibe-take-it-easy.png)
@@ -54,21 +61,23 @@ Each environment editor follows Apple Human Interface Guidelines — tab-free, c
 ### Evening — *Velvet Dusk & Velvet Horizon*
 ![Evening vibe](assets/screenshots/vibe-evening.png)
 
-### Paper & Ink — *Hardware E-Ink & Architectural Stone*
+### Paper & Ink — *Grayscale & Architectural Stone*
 ![Paper & Ink vibe](assets/screenshots/vibe-paper-and-ink.png)
 
-### Darkroom — *Zero-Blue Red Shift & Ember Void*
+### Darkroom — *Deep Red & Ember Void*
 ![Darkroom vibe](assets/screenshots/vibe-darkroom.png)
 
 ---
 
-## What It Controls & Safely Restores
+## What Changes and How to Undo It
 
-- **Display & Color Science** — 256-entry hardware RGB gamma LUTs (`CGSetDisplayTransferByTable`) preserving pure ink-black floors, 7 cinema color grades, Kelvin color temperature (`1900K–9000K`), contrast curve, white-point softness, black-preserving extra dim, hardware E-Ink grayscale (`CGDisplayForceToGray`), built-in display scaling, smooth 60fps brightness fades, radial edge vignette, True Tone, keyboard backlight, external display support, and native macOS desktop wallpapers.
-- **Focus & System Chrome** — Frosted Bokeh Adaptive Window Spotlight (`NSVisualEffectView` ordered directly behind your active window), native Auto-Hide Dock, Dock Icon Size, Auto-Hide Menu Bar, Hide Desktop Icons, macOS System Accent Color, Light/Dark appearance (respecting Auto), pointer scale, and accessibility controls (reduce motion, reduce transparency, increase contrast).
-- **Apps, Shortcuts & Schedule** — Reversible Browser Zoom (Chrome, Safari, Arc), non-destructive Editor Font Boost (VS Code, Cursor), custom global Hotkey Recorder, opt-in Apple Shortcuts Focus pairs, and a 24-hour Solar Schedule with sunrise/sunset estimation and sleep catch-up.
+- **Displays:** Scaling and brightness target the built-in screen. The starters include unmirrored external displays for color grading, overlays and wallpaper. Turn off **External Displays** in a vibe to exclude them. Grayscale, appearance and accessibility preferences are system-wide. Hardware controls vary by Mac and macOS version.
+- **Desktop:** Spotlight softens windows behind the active one. You can also change the Dock, pointer, accent and menu bar. The optional **Hide Desktop Icons** setting restarts Finder.
+- **Accessibility:** Without Accessibility access, the app skips Reduce Motion, Reduce Transparency and Increase Contrast. Other settings still work. If access is revoked before a restore, grant it again and choose **Back to Usual** to retry.
+- **Apps:** Reading requests temporary page zoom in the front tab of each running supported browser (Chrome, Safari, Arc). This requires Automation and JavaScript from Apple Events. Switching tabs or reloading may clear zoom. Editor Font Boost is opt-in: it rewrites supported VS Code and Cursor `settings.json` files and may reformat them.
+- **Automation:** Set keyboard shortcuts, pair Apple Shortcuts for entering and leaving Focus, or schedule a switch at a fixed time or estimated sunrise/sunset.
 
-Every system mutation is recorded transactionally before being applied. Manual changes made outside Take It Easy are respected, and **Back to Usual**, quitting, or relaunching after an unexpected exit restores your exact original Mac settings and wallpaper.
+**Back to Usual** or quitting attempts to restore the settings the app changed. Display scaling is temporary. For saved changes, the app checks for manual overrides and retries pending restores at launch. If a display is disconnected, reconnect it and try **Back to Usual** again. Check the menu for skipped settings. Window positions, dynamic wallpaper behavior, browser zoom and third-party Shortcuts aren’t guaranteed to recover after a crash.
 
 ---
 
@@ -77,11 +86,8 @@ Every system mutation is recorded transactionally before being applied. Manual c
 Requires macOS 15+ on Apple Silicon.
 
 ### From Release Zip
-1. Download `Take-It-Easy-v3.3-macOS-arm64.zip` from [Releases](https://github.com/superlowburn/take-it-easy/releases/latest), unzip, and drag **Take It Easy.app** into `/Applications`.
-2. Because this free open-source build is ad-hoc signed, macOS 15+ Gatekeeper will block the first launch — either open **System Settings → Privacy & Security → Open Anyway**, or run:
-   ```bash
-   xattr -cr "/Applications/Take It Easy.app"
-   ```
+1. Download the macOS `arm64` ZIP from [Releases](https://github.com/superlowburn/take-it-easy/releases/latest), unzip it and drag **Take It Easy.app** into `/Applications`.
+2. Try opening the app. The ad-hoc signed build isn’t notarized. If macOS can’t verify the developer, only use **System Settings → Privacy & Security → Open Anyway** if you trust the source. [Apple’s guidance](https://support.apple.com/en-us/102445)
 
 ### From Source (Xcode Command Line Tools)
 ```bash
@@ -90,4 +96,4 @@ make run       # Installs and launches /Applications/Take It Easy.app
 make test      # Runs the headless verification suite (zero focus steal)
 ```
 
-Click **Update** in the Menu Bar popover or Studio sidebar anytime to check GitHub Releases (or rebuild from your local clone).
+Click **Update** in the menu or Studio to check for a release. Source builds check your local clone and offer to rebuild and install. Checking alone never replaces the app.

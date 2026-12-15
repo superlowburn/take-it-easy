@@ -204,7 +204,10 @@ final class ColorGradeEngine {
 
         let screens = BuiltInDisplay.targetScreens(includeExternal: display.includeExternalDisplays)
         let ids = screens.map(\.displayID)
-        guard !ids.isEmpty else { return }
+        guard !ids.isEmpty else {
+            restore(animated: false)
+            return
+        }
 
         // If external displays were previously tinted and are now excluded, restore them cleanly
         let removedIDs = Set(targetDisplayIDs).subtracting(ids)
